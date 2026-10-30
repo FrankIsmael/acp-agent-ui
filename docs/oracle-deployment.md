@@ -51,8 +51,12 @@ application on ports 80 and 443.
 ## Persistent data and backups
 
 `./.data` is bind-mounted into the app at `/app/.data`. It currently contains
-the SQLite extension store, local titles, and Baileys WhatsApp credentials.
-It must survive deployment updates. Back it up before changing hosts:
+the SQLite extension store, local titles, the conversation ids
+(`conversations.db`: which agent box each conversation lives on; losing it
+breaks the links of conversations on every box but the first), demo guests and
+Baileys WhatsApp credentials. It must survive deployment updates. It is backed
+up nightly ([Automatic backups](#automatic-backups)); for a one-off copy before
+changing hosts, stop the app first so the SQLite files are consistent:
 
 ```sh
 tar -C . -czf acp-agent-data-backup.tgz .data
@@ -75,6 +79,71 @@ WhatsApp fresh on the server rather than copying a local session: the same
 Baileys session running in two places keeps disconnecting both. Turso is
 configured in the environment template for the planned data-layer migration,
 but it does not yet replace the local SQLite stores.
+
+## Automatic backups
+
+`acp-backup.timer` runs `deploy/oracle/backup.sh` every night (03:30 UTC, and
+at the next boot if the VM was off). It copies every SQLite file in `.data`
+with `.backup` (consistent while the app writes) and checks it, packs them with
+the other files into `acp-data-<time>.tgz.gpg`, encrypts it to your public key,
+and uploads it to an Object Storage bucket through a write-only
+pre-authenticated request (PAR). The VM keeps the last 3 archives in
+`/var/backups/acp-agent-ui`; the bucket's lifecycle rule removes old ones. The
+VM can encrypt but never decrypt: the private key stays with you.
+
+One-time setup:
+
+1. **Key**, on your machine. Keep the private key somewhere safe outside the VM
+   (a password manager): without it no backup can be read.
+
+   ```sh
+   gpg --quick-generate-key 'acp-agent-ui backups' rsa4096 encr never
+   gpg --armor --export 'acp-agent-ui backups' > acp-backup.pub.asc
+   gpg --armor --export-secret-keys 'acp-agent-ui backups' > acp-backup.private.asc  # store it, then delete the file
+   ```
+
+2. **Bucket**, in the OCI console (Storage → Buckets): a private Standard bucket
+   `acp-agent-ui-backups` in the VM's region.
+   - Lifecycle Policy Rules → delete objects older than 30 days. OCI applies the
+     rule only with this IAM policy in the tenancy:
+     `Allow service objectstorage-<region> to manage object-family in tenancy`
+     (e.g. `objectstorage-eu-madrid-1`).
+   - Pre-Authenticated Requests → Bucket, **Permit object writes**, expiration
+     a year or more out (put a reminder in your calendar). Copy the URL: it is
+     shown once, it ends in `/o/`, and anyone with it can upload, so treat it as
+     a secret.
+
+3. **VM**:
+
+   ```sh
+   scp acp-backup.pub.asc opc@<vm>:/tmp/ && ssh opc@<vm>
+   sudo install -m 644 /tmp/acp-backup.pub.asc /etc/acp-backup.pub.asc
+   echo 'BACKUP_PAR_URL=<PAR URL>' | sudo tee /etc/acp-backup.env >/dev/null
+   sudo chmod 600 /etc/acp-backup.env
+   command -v sqlite3 gpg curl setpriv || sudo dnf install -y sqlite gnupg2 curl util-linux
+   cd ~/acp-agent-ui
+   sudo cp deploy/oracle/acp-backup.service deploy/oracle/acp-backup.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now acp-backup.timer
+   sudo systemctl start acp-backup.service     # first backup now
+   journalctl -u acp-backup -n 5               # ends with "uploaded acp-data-…"
+   ```
+
+Check it later with `systemctl list-timers acp-backup.timer` (last and next
+run) and `journalctl -u acp-backup`; a failed run shows as `failed` in
+`systemctl --failed`.
+
+Restore (do it once right after the setup, to know it works):
+
+```sh
+# Download the archive (console → bucket → object → Download), then, where the key is:
+gpg --decrypt acp-data-<time>.tgz.gpg | tar -xz        # → ./data
+sqlite3 data/conversations.db 'SELECT count(*) FROM conversations'
+# On the VM, with ./data copied to ~/acp-agent-ui/data:
+docker compose stop app
+mv .data .data.old && mv data .data && sudo chown -R 1000:1000 .data
+docker compose start app
+```
 
 ## Updates
 

@@ -244,6 +244,8 @@ class AgentBox {
   private transition = Promise.resolve();
   // Last failed connection: new conversations skip this box for BOX_RETRY_MS.
   failedAt = 0;
+  // Its threads are in the history from a saved session/list (see listConversations).
+  listed = false;
 
   constructor(
     config: BoxConfig,
@@ -296,6 +298,11 @@ class AgentBox {
 
   reachable() {
     return Date.now() - this.failedAt > BOX_RETRY_MS;
+  }
+
+  /** Talking to it now wakes nothing: connected, or a box the app doesn't wake and suspend. */
+  awake() {
+    return !this.boxId || (!!this.connection && !this.connection.signal.aborted);
   }
 
   /**
@@ -1152,7 +1159,9 @@ export function getHistorySnapshot() {
     conversations,
     error: historyError,
     loaded: historyAt > 0,
-    persistent: boxes.some((b) => b.capabilities.sessionCapabilities?.list != null),
+    persistent: boxes.some(
+      (b) => b.listed || b.capabilities.sessionCapabilities?.list != null,
+    ),
   };
 }
 
@@ -1196,20 +1205,32 @@ async function listBox(box: AgentBox) {
       throw new Error('Repeated session list cursor');
     if (cursor) seen.add(cursor);
   } while (cursor);
-  return [...new Map(rows.map((row) => [row.id, row])).values()];
+  const listing = [...new Map(rows.map((row) => [row.id, row])).values()];
+  conversationIds().saveListing(box.name, listing);
+  box.listed = true;
+  return listing;
+}
+
+// Listing a sleeping box would wake it, just to fill the sidebar: it shows its saved list
+// instead, until something wakes it. One never listed is asked once, or its threads are unknown.
+function boxHistory(box: AgentBox) {
+  const saved = box.awake()
+    ? undefined
+    : conversationIds().listing<ConversationSummary>(box.name);
+  if (saved) {
+    box.listed = true;
+    return Promise.resolve(saved);
+  }
+  return boxes.length > 1
+    ? withTimeout(listBox(box), LIST_TIMEOUT_MS, 'slow box')
+    : listBox(box);
 }
 
 export async function listConversations() {
   if (Date.now() - historyAt < 10_000) return getHistorySnapshot();
   if (!refreshing)
     refreshing = (async () => {
-      const results = await Promise.allSettled(
-        boxes.map((box) =>
-          boxes.length > 1
-            ? withTimeout(listBox(box), LIST_TIMEOUT_MS, 'slow box')
-            : listBox(box),
-        ),
-      );
+      const results = await Promise.allSettled(boxes.map(boxHistory));
       const failed = results.filter((r) => r.status === 'rejected').length;
       if (failed === boxes.length) {
         historyError =

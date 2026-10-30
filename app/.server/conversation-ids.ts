@@ -31,6 +31,28 @@ export class ConversationIds {
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, box TEXT NOT NULL, session TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (box, session));',
     );
+    this.db.exec(
+      'CREATE TABLE IF NOT EXISTS listings (box TEXT PRIMARY KEY, rows TEXT NOT NULL, updated_at INTEGER NOT NULL);',
+    );
+  }
+
+  /**
+   * A box's last session/list, as the app showed it. A sleeping box answers nothing without
+   * being woken up, so the history shows this until it is awake again.
+   */
+  listing<T>(box: string): T[] | undefined {
+    const row = this.db
+      .prepare('SELECT rows FROM listings WHERE box = ?')
+      .get(box) as { rows: string } | undefined;
+    return row ? (JSON.parse(row.rows) as T[]) : undefined;
+  }
+
+  saveListing(box: string, rows: unknown[]) {
+    this.db
+      .prepare(
+        'INSERT INTO listings (box, rows, updated_at) VALUES (?, ?, ?) ON CONFLICT(box) DO UPDATE SET rows = excluded.rows, updated_at = excluded.updated_at',
+      )
+      .run(box, JSON.stringify(rows), Date.now());
   }
 
   /** Where an app id lives; undefined for an id this app never gave out. */

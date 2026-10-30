@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up acp-agent-ui .data to Oracle Object Storage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Root: it reads .data (uid 1000, mode 0600) and drops to uid 1000 for SQLite.
+EnvironmentFile=/etc/acp-backup.env
+ExecStart=/bin/bash /home/opc/acp-agent-ui/deploy/oracle/backup.sh
+UMask=0077
+TimeoutStartSec=30min
