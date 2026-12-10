@@ -49,6 +49,8 @@ async function setup() {
   await mkdir(join(data, 'whatsapp'), { recursive: true });
   await writeFile(join(data, 'whatsapp', 'creds.json'), '{"me":"session"}');
   sqlite(join(data, 'extensions.db'), "CREATE TABLE ext(name); INSERT INTO ext VALUES ('maps');");
+  // SQLite under a name without .db: found by its header.
+  sqlite(join(data, 'titles'), "CREATE TABLE titles(t); INSERT INTO titles VALUES ('hola');");
   await writeFile(join(root, 'oci'), fakeOci);
   await chmod(join(root, 'oci'), 0o755);
   const bucket = join(root, 'bucket', 'acp-backups', 'acp-data');
@@ -99,7 +101,7 @@ test('backs up valid SQLite copies and the session, uploads, and prunes copies p
     assert.ok(wal.includes('pey.db-wal'), 'pey.db has a live -wal file during the backup');
     const r = await run(env);
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.match(r.stdout, /uploaded acp-data\/acp-data-\d{8}T\d{6}Z\.tgz \(2 databases/);
+    assert.match(r.stdout, /uploaded acp-data\/acp-data-\d{8}T\d{6}Z\.tgz \(3 databases/);
     const objects = (await readdir(bucket)).sort();
     assert.equal(objects.length, 3, objects.join());
     assert.ok(!objects.includes(oldName), 'copy older than 14 days deleted');
@@ -118,6 +120,8 @@ test('backs up valid SQLite copies and the session, uploads, and prunes copies p
     }
     assert.equal(sqlite(join(restored, 'pey.db'), 'SELECT v FROM t;'), 'pey-row');
     assert.equal(sqlite(join(restored, 'extensions.db'), 'SELECT name FROM ext;'), 'maps');
+    assert.equal(sqlite(join(restored, 'titles'), 'PRAGMA integrity_check;'), 'ok');
+    assert.equal(sqlite(join(restored, 'titles'), 'SELECT t FROM titles;'), 'hola');
     const files = await readdir(restored, { recursive: true });
     assert.ok(files.includes(join('whatsapp', 'creds.json')), files.join());
     assert.ok(!files.some((f) => f.endsWith('-wal') || f.endsWith('-shm')), files.join());
@@ -142,7 +146,8 @@ test('a failed upload exits non-zero with the reason on stderr and prunes nothin
 test('a database that cannot be copied exits non-zero and uploads nothing', async () => {
   const { root, data, bucket, env } = await setup();
   try {
-    await writeFile(join(data, 'broken.db'), 'this is not a sqlite database at all, just text '.repeat(20));
+    // A SQLite header followed by garbage: a damaged database.
+    await writeFile(join(data, 'broken.db'), 'SQLite format 3\0' + 'garbage '.repeat(200));
     const r = await run(env);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /backup failed: (could not copy|could not check the copy of|copy of) broken\.db/);
@@ -161,6 +166,34 @@ test('refuses to run as another uid or without a bucket', async () => {
     const noBucket = await run({ ...env, BACKUP_BUCKET: '' });
     assert.notEqual(noBucket.status, 0);
     assert.match(noBucket.stderr, /BACKUP_BUCKET is not set/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('with BACKUP_GPG_KEY the archive is uploaded encrypted and decrypts to valid databases', async () => {
+  const { root, bucket, env, recentName } = await setup();
+  const gpg = (home, ...args) => {
+    const r = spawnSync('gpg', ['--homedir', home, '--batch', '--yes', '--quiet', ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  try {
+    const home = join(root, 'keys');
+    await mkdir(home, { mode: 0o700 });
+    gpg(home, '--passphrase', '', '--quick-gen-key', 'backup-test@example.com', 'default', 'default', 'never');
+    gpg(home, '--output', join(root, 'backup.pub.asc'), '--armor', '--export', 'backup-test@example.com');
+    const r = await run({ ...env, BACKUP_GPG_KEY: join(root, 'backup.pub.asc') });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const encrypted = (await readdir(bucket)).filter((o) => o.endsWith('.tgz.gpg'));
+    assert.equal(encrypted.length, 1, (await readdir(bucket)).join());
+    assert.ok((await readdir(bucket)).includes(recentName));
+    const out = join(root, 'restore');
+    await mkdir(out);
+    gpg(home, '--output', join(root, 'restored.tgz'), '--decrypt', join(bucket, encrypted[0]));
+    const x = spawnSync('tar', ['-xzf', join(root, 'restored.tgz'), '-C', out], { encoding: 'utf8' });
+    assert.equal(x.status, 0, x.stderr);
+    assert.equal(sqlite(join(out, '.data', 'extensions.db'), 'PRAGMA integrity_check;'), 'ok');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -78,8 +78,8 @@ but it does not yet replace the local SQLite stores.
 
 ## Daily backups to Object Storage
 
-`deploy/oracle/backup.sh` copies every `.db`/`.sqlite` in `.data` with
-`sqlite3 .backup` (consistent while the app is writing, WAL included), checks
+`deploy/oracle/backup.sh` copies every SQLite file in `.data` (found by its
+header, whatever its name) with `sqlite3 .backup` (consistent while the app is writing, WAL included), checks
 each copy with `PRAGMA integrity_check`, packs them with the rest of `.data`
 (the WhatsApp session) into `acp-data-<UTC time>.tgz`, uploads it to an OCI
 Object Storage bucket, and deletes the copies in that bucket older than
@@ -123,7 +123,19 @@ systemctl list-timers acp-backup.timer    # next run
 ```
 
 Optional settings in `/etc/acp-backup.env`: `BACKUP_PREFIX` (object name
-prefix, default `acp-data/`), `OCI_NAMESPACE` (skips the namespace lookup).
+prefix, default `acp-data/`), `OCI_NAMESPACE` (skips the namespace lookup),
+and `BACKUP_GPG_KEY` (recommended: the archive holds the WhatsApp session).
+With it, each archive is encrypted to that public key and uploaded as
+`.tgz.gpg`. Create the key pair on your own machine, never on the VM, and keep
+the private key there:
+
+```sh
+gpg --quick-gen-key acp-backup@<your-domain> default default never
+gpg --armor --export acp-backup@<your-domain> > acp-backup.pub.asc
+scp acp-backup.pub.asc opc@<vm>:/tmp/ && ssh opc@<vm> \
+  'sudo install -m 644 /tmp/acp-backup.pub.asc /etc/acp-backup.pub.asc'
+echo 'BACKUP_GPG_KEY=/etc/acp-backup.pub.asc' | sudo tee -a /etc/acp-backup.env   # on the VM
+```
 The service runs as uid 1000, which must be able to read the checkout and
 `.data` (`id -u opc` is 1000 on Oracle Linux images). A failed run shows as
 `failed` in `systemctl status acp-backup` and its reason (`backup failed: ...`)
@@ -136,6 +148,9 @@ oci os object list --auth instance_principal --bucket-name acp-backups \
   --prefix acp-data/ --query 'data[].name' --output table
 oci os object get --auth instance_principal --bucket-name acp-backups \
   --name acp-data/acp-data-<UTC time>.tgz --file /tmp/acp-data.tgz
+
+# Encrypted (.tgz.gpg): decrypt on the machine that has the private key, then
+# copy the .tgz to the VM: gpg --output acp-data.tgz --decrypt acp-data-<UTC time>.tgz.gpg
 
 docker compose stop app
 mv .data .data.before-restore      # keep it until the app is back
