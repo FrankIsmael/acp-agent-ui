@@ -50,13 +50,13 @@ application on ports 80 and 443.
 
 ## Persistent data and backups
 
-`./.data` is bind-mounted into the app at `/app/.data`. It currently contains
-the SQLite extension store, local titles, and Baileys WhatsApp credentials.
-It must survive deployment updates. Back it up before changing hosts:
+`./.data` is bind-mounted into the app at `/app/.data`. It contains the SQLite
+databases (extensions, titles, `pey.db`, ...) and the Baileys WhatsApp
+credentials. It must survive deployment updates, and `acp-backup.timer` copies
+it off the VM once a day (see "Daily backups to Object Storage" below).
 
-```sh
-tar -C . -czf acp-agent-data-backup.tgz .data
-```
+For a one-off copy before changing hosts, `tar -C . -czf acp-agent-data-backup.tgz .data`
+(with the app stopped, so the SQLite files are consistent).
 
 The app container runs as the unprivileged `node` user (uid 1000), so
 `.data` must be owned by uid 1000. On a new VM create it before the first start;
@@ -75,6 +75,81 @@ WhatsApp fresh on the server rather than copying a local session: the same
 Baileys session running in two places keeps disconnecting both. Turso is
 configured in the environment template for the planned data-layer migration,
 but it does not yet replace the local SQLite stores.
+
+## Daily backups to Object Storage
+
+`deploy/oracle/backup.sh` copies every `.db`/`.sqlite` in `.data` with
+`sqlite3 .backup` (consistent while the app is writing, WAL included), checks
+each copy with `PRAGMA integrity_check`, packs them with the rest of `.data`
+(the WhatsApp session) into `acp-data-<UTC time>.tgz`, uploads it to an OCI
+Object Storage bucket, and deletes the copies in that bucket older than
+`BACKUP_KEEP_DAYS` (default 14). It runs as uid 1000, like the app, so it never
+leaves root-owned `-wal`/`-shm` files. `acp-backup.timer` runs it daily at
+03:30 UTC (`Persistent=true`: a run missed while the VM was off happens at the
+next boot). Any failure exits non-zero and logs the reason.
+
+### 1. Create the bucket and let the VM write to it (once)
+
+In the OCI console:
+
+1. **Object Storage → Buckets → Create bucket**, e.g. `acp-backups`, Standard
+   tier, private (the default). Keep it private: the archive holds the WhatsApp
+   session credentials.
+2. **Identity → Dynamic groups → Create**, e.g. `acp-backup-vm`, with the rule
+   `instance.id = '<the VM's OCID>'`.
+3. **Identity → Policies → Create** in the bucket's compartment:
+
+   ```text
+   Allow dynamic-group acp-backup-vm to manage objects in compartment <compartment> where target.bucket.name = 'acp-backups'
+   Allow dynamic-group acp-backup-vm to read buckets in compartment <compartment> where target.bucket.name = 'acp-backups'
+   ```
+
+The VM then authenticates as itself (instance principal): no API key on the VM.
+
+### 2. Install the CLI and the timer on the VM
+
+```sh
+sudo dnf install -y sqlite oraclelinux-developer-release-el9
+sudo dnf install -y python39-oci-cli
+oci os ns get --auth instance_principal   # prints the namespace: the policy works
+
+printf 'BACKUP_BUCKET=acp-backups\nBACKUP_KEEP_DAYS=14\n' | sudo tee /etc/acp-backup.env >/dev/null
+sudo cp deploy/oracle/acp-backup.service deploy/oracle/acp-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now acp-backup.timer
+sudo systemctl start acp-backup.service   # first backup now
+journalctl -u acp-backup -n 20            # "uploaded acp-data/acp-data-....tgz (N databases, ...)"
+systemctl list-timers acp-backup.timer    # next run
+```
+
+Optional settings in `/etc/acp-backup.env`: `BACKUP_PREFIX` (object name
+prefix, default `acp-data/`), `OCI_NAMESPACE` (skips the namespace lookup).
+The service runs as uid 1000, which must be able to read the checkout and
+`.data` (`id -u opc` is 1000 on Oracle Linux images). A failed run shows as
+`failed` in `systemctl status acp-backup` and its reason (`backup failed: ...`)
+in `journalctl -u acp-backup`.
+
+### 3. Restore from a backup
+
+```sh
+oci os object list --auth instance_principal --bucket-name acp-backups \
+  --prefix acp-data/ --query 'data[].name' --output table
+oci os object get --auth instance_principal --bucket-name acp-backups \
+  --name acp-data/acp-data-<UTC time>.tgz --file /tmp/acp-data.tgz
+
+docker compose stop app
+mv .data .data.before-restore      # keep it until the app is back
+tar -xzf /tmp/acp-data.tgz         # recreates ./.data
+sudo chown -R 1000:1000 .data
+sudo -u '#1000' sqlite3 .data/pey.db 'PRAGMA integrity_check;'   # ok
+docker compose start app
+```
+
+The archive brings back the WhatsApp session too. Restore it on one machine
+only: the same Baileys session running in two places keeps disconnecting both.
+
+Test the script without OCI with `npm run test:backup` (needs `sqlite3`): it
+backs up a sample `.data` with a fake `oci` CLI and checks the archive.
 
 ## Updates
 

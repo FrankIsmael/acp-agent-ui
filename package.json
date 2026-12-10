@@ -10,6 +10,7 @@
     "redeploy": "node --env-file=.env scripts/redeploy-app.mjs",
     "invite": "node --env-file=.env scripts/demo-invite.mjs",
     "test:i18n": "node --experimental-strip-types --test tests/i18n.test.mjs",
+    "test:backup": "node --test tests/oracle-backup.test.mjs",
     "test:memory:backup": "node --test tests/memory-backup.test.mjs",
     "test:memory": "node --experimental-strip-types --test tests/box-config.test.mjs && node tests/memory.test.mjs",
     "test:boxes": "node tests/boxes.integration.mjs",
