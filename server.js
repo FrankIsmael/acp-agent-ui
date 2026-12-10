@@ -9,6 +9,8 @@ import { createRequestHandler } from '@react-router/express';
 import compression from 'compression';
 import express from 'express';
 import morgan from 'morgan';
+import { peyDb } from './server/pey-db.mjs';
+import { ghostyNotifier, peyClient, peyRouter } from './server/pey-orders.mjs';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const app = express();
@@ -68,6 +70,18 @@ app.get('/healthz', (_request, response) => {
   response.type('text/plain').send('ok');
 });
 app.use(morgan('tiny'));
+
+// Cobro CoDi con Pey (POST /api/pedidos y el webhook firmado). Sin PEY_API_KEY ni
+// PEDIDOS_TOKEN los pedidos responden 503; sin PEY_WEBHOOK_SECRET el webhook, 401.
+app.use(
+  peyRouter({
+    db: peyDb,
+    pey: process.env.PEY_API_KEY
+      ? peyClient({ apiKey: process.env.PEY_API_KEY })
+      : null,
+    notify: ghostyNotifier(),
+  }),
+);
 
 // Express 5 ya no acepta "*" como ruta (path-to-regexp 8 exige nombre en el
 // comodín); `use` sin ruta atrapa todo lo que no fue estático, que es lo mismo.
