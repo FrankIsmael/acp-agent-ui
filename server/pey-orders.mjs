@@ -151,7 +151,7 @@ export function ghostyNotifier({
   };
 }
 
-/** Rutas de cobro: POST /api/pedidos y POST /api/pey/webhook. */
+/** Rutas de cobro: POST /api/pedidos y POST /api/pey/webhook (también /webhooks/pey, la URL ya registrada en Pey). */
 export function peyRouter({
   db,
   pey,
@@ -200,7 +200,7 @@ export function peyRouter({
     res.status(201).json({ orderId, numRef, amount: amountCents / 100, qrImage, expiresIn: QR_EXPIRATION_S });
   });
 
-  router.post('/api/pey/webhook', express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
+  router.post(['/api/pey/webhook', '/webhooks/pey'], express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
     const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
     if (!verifyWebhook(webhookSecret, req.headers, rawBody, nowS())) {
       return res.status(401).json({ error: 'firma inválida' });

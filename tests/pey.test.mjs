@@ -37,9 +37,9 @@ async function setup({ txStatus = 'PAID', txAmount } = {}) {
       headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: auth } : {}) },
       body: JSON.stringify(body),
     });
-  const webhook = (payload, { id = 'msg_1', ts = Math.floor(Date.now() / 1000), secret = SECRET } = {}) => {
+  const webhook = (payload, { id = 'msg_1', ts = Math.floor(Date.now() / 1000), secret = SECRET, path = '/api/pey/webhook' } = {}) => {
     const raw = JSON.stringify(payload);
-    return fetch(`${base}/api/pey/webhook`, {
+    return fetch(`${base}${path}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -236,6 +236,22 @@ test('transacción PAID por menos del precio: sigue pendiente', async () => {
     await t.webhook(paidEvent(created));
     assert.equal(t.db.order(created.orderId).status, 'pending');
     assert.equal(t.calls.notify.length, 0);
+  } finally {
+    await t.close();
+  }
+});
+
+test('la URL registrada en Pey (/webhooks/pey) también paga y valida la firma', async () => {
+  const t = await setup();
+  try {
+    const created = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).json();
+    const event = paidEvent(created);
+    const bad = await t.webhook(event, { path: '/webhooks/pey', secret: `whsec_${Buffer.from('otro').toString('base64')}` });
+    assert.equal(bad.status, 401);
+    const ok = await t.webhook(event, { path: '/webhooks/pey' });
+    assert.equal(ok.status, 200);
+    assert.equal(t.db.order(created.orderId).status, 'paid');
+    assert.equal(t.calls.notify.length, 1);
   } finally {
     await t.close();
   }
