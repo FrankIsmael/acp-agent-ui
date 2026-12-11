@@ -21,3 +21,4 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:pey
+      - run: npm run test:print

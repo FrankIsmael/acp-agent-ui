@@ -1,0 +1,36 @@
+import { runForever } from './agent.mjs';
+import { createApi } from './api.mjs';
+import { BambuLanPrinter } from './bambu-lan.mjs';
+import { fileModels, stubModels } from './models.mjs';
+import { SimulatedPrinter } from './simulator.mjs';
+
+// Todo viene de variables de entorno (ver docs/impresion-p2s.md); nada de esto va al repo.
+const env = process.env;
+const need = (name) => {
+  if (!env[name]) {
+    console.error(`Falta ${name}`);
+    process.exit(1);
+  }
+  return env[name];
+};
+
+const api = createApi({ baseUrl: need('PRINT_SERVER_URL'), token: need('PRINT_AGENT_TOKEN') });
+const simulated = (env.PRINTER || 'sim') === 'sim';
+const printer = simulated
+  ? new SimulatedPrinter({ ticks: Number(env.SIM_TICKS || 3) })
+  : new BambuLanPrinter({ ip: need('BAMBU_IP'), serial: need('BAMBU_SERIAL'), accessCode: need('BAMBU_ACCESS_CODE') });
+const models = simulated ? stubModels() : fileModels({ dir: env.PRINT_MODELS_DIR || './models', buildCmd: env.PRINT_BUILD_CMD });
+
+const stop = new AbortController();
+process.on('SIGINT', () => stop.abort());
+process.on('SIGTERM', () => stop.abort());
+console.log(`[agente] ${simulated ? 'SIMULADOR' : `P2S ${env.BAMBU_IP}`} → ${env.PRINT_SERVER_URL}`);
+await runForever({
+  api,
+  printer,
+  models,
+  signal: stop.signal,
+  poll: Number(env.PRINT_POLL_SECONDS || 10) * 1000,
+  statusEveryMs: simulated ? 1_000 : 5_000,
+});
+printer.close?.();
