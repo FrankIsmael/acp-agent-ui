@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node --env-file=.env node_modules/.bin/react-router dev",
     "build": "react-router build",
-    "start": "node --env-file=.env server.js",
+    "start": "node --env-file-if-exists=.env server.js",
     "typecheck": "react-router typegen && tsc",
     "redeploy": "node --env-file=.env scripts/redeploy-app.mjs",
     "invite": "node --env-file=.env scripts/demo-invite.mjs",
@@ -21,7 +21,8 @@
     "test:files": "node --experimental-strip-types --test tests/files.test.mjs",
     "test:attachments": "node --experimental-strip-types --test tests/attachments.test.mjs",
     "test:artifacts:browser": "node tests/artifacts.browser.mjs",
-    "test:demo": "node --experimental-strip-types --test tests/demo.test.mjs tests/demo-ip.test.mjs && node tests/demo.integration.mjs"
+    "test:demo": "node --experimental-strip-types --test tests/demo.test.mjs tests/demo-ip.test.mjs && node tests/demo.integration.mjs",
+    "test:pey": "node --test tests/pey.test.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.4.0",

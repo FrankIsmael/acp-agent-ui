@@ -15,6 +15,7 @@ COPY --from=build /app/package.json /app/package-lock.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
 COPY server.js ./
+COPY server ./server
 # Run unprivileged. .data is the only writable path; on the VM it is a bind
 # mount that must be owned by uid 1000 (see docs/oracle-deployment.md).
 RUN mkdir -p .data && chown node:node .data
