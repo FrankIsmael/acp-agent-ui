@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import express from 'express';
 import { PeyDb } from '../server/pey-db.mjs';
-import { newNumRef, peyRouter, signWebhook, validateOrder, verifyWebhook } from '../server/pey-orders.mjs';
+import { newNumRef, peyRouter, pricesFromEnv, signWebhook, validateOrder, verifyWebhook } from '../server/pey-orders.mjs';
 
 const TOKEN = 'token-de-pedidos-123';
 const SECRET = `whsec_${Buffer.from('secreto-de-pey-para-pruebas').toString('base64')}`;
@@ -10,10 +10,11 @@ const QR_PNG = Buffer.from('png-falso').toString('base64');
 const quiet = { warn() {}, error() {} };
 
 // Un servidor real en un puerto libre, con Pey y Ghosty falsos.
-async function setup({ txStatus = 'PAID', txAmount } = {}) {
+async function setup({ txStatus = 'PAID', txAmount, txFails = false } = {}) {
   const db = new PeyDb(':memory:');
   const calls = { createQr: [], getTransaction: [], notify: [] };
   let qrN = 0;
+  let status = txStatus;
   const pey = {
     async createQr(body) {
       calls.createQr.push(body);
@@ -21,8 +22,9 @@ async function setup({ txStatus = 'PAID', txAmount } = {}) {
     },
     async getTransaction(id) {
       calls.getTransaction.push(id);
+      if (txFails) throw new Error('Pey caído');
       const order = db.db.prepare('SELECT amount_cents FROM pey_orders LIMIT 1').get();
-      return { id, status: txStatus, amount: txAmount ?? order.amount_cents / 100 };
+      return { id, status, amount: txAmount ?? order.amount_cents / 100 };
     },
   };
   const notify = async (message) => calls.notify.push(message);
@@ -51,12 +53,12 @@ async function setup({ txStatus = 'PAID', txAmount } = {}) {
     });
   };
   const close = () => new Promise((resolve) => server.close(() => (db.close(), resolve())));
-  return { db, calls, order, webhook, close };
+  return { db, calls, order, webhook, close, setStatus: (value) => (status = value) };
 }
 
 const paidEvent = (created, extra = {}) => ({
   type: 'codi.qr.payment_received',
-  amount: 150,
+  amount: 20,
   codiQrId: 'qr1',
   numRef: created.numRef,
   transactionId: '01TXN0000000000000000000001',
@@ -124,7 +126,7 @@ test('pedido válido con token correcto: orderId, numRef de 7 dígitos y QR', as
     const [sent] = t.calls.createQr;
     assert.deepEqual(
       { ...sent, metadata: undefined },
-      { amount: 250, concept: 'Ghosty placa FM', numRef: body.numRef, expiration: 900, generateImage: true, metadata: undefined },
+      { amount: 20, concept: 'Ghosty placa FM', numRef: body.numRef, expiration: 900, generateImage: true, metadata: undefined },
     );
     assert.ok(sent.concept.length <= 40);
     assert.equal(sent.metadata.orderId, body.orderId);
@@ -191,7 +193,7 @@ test('el mismo webhook dos veces: pagada una vez y un solo aviso «Pago confirma
     assert.equal(row.transaction_id, event.transactionId);
     assert.ok(row.paid_at > 0);
     assert.deepEqual(t.calls.notify, [
-      { ghostyRef: 'wa:5215550001111', text: 'Pago confirmado, imprimiendo tu portatarjetas XYZ' },
+      { ghostyRef: 'wa:5215550001111', text: 'Pago confirmado: tu portatarjetas XYZ entra a la cola de impresión' },
     ]);
   } finally {
     await t.close();
@@ -212,12 +214,12 @@ test('dos entregas simultáneas del mismo webhook: un solo aviso', async () => {
   }
 });
 
-test('si Pey no confirma la transacción como PAID, la orden sigue pendiente y queda registro', async () => {
+test('si Pey no confirma la transacción como PAID: 503 (Pey reintenta), orden pendiente y queda registro', async () => {
   const t = await setup({ txStatus: 'PENDING' });
   try {
     const created = await (await t.order({ pieza: 'placa', iniciales: 'AB', ghostyRef: 'wa:1' })).json();
     const res = await t.webhook(paidEvent(created));
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 503);
     assert.equal((await res.json()).confirmado, false);
     assert.equal(t.db.order(created.orderId).status, 'pending');
     assert.equal(t.db.order(created.orderId).transaction_id, null);
@@ -255,4 +257,45 @@ test('la URL registrada en Pey (/webhooks/pey) también paga y valida la firma',
   } finally {
     await t.close();
   }
+});
+
+test('si falla GET /transaction/{id}: 502 y el webhook no queda registrado (Pey reintenta)', async () => {
+  const t = await setup({ txFails: true });
+  try {
+    const created = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).json();
+    const res = await t.webhook(paidEvent(created));
+    assert.equal(res.status, 502);
+    assert.equal(t.db.webhookResult('msg_1'), undefined);
+    assert.equal(t.db.order(created.orderId).status, 'pending');
+    assert.equal(t.calls.notify.length, 0);
+  } finally {
+    await t.close();
+  }
+});
+
+test('webhook sin_confirmar se reintenta con el mismo id y paga cuando Pey ya confirma', async () => {
+  const t = await setup({ txStatus: 'PENDING' });
+  try {
+    const created = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).json();
+    assert.equal((await t.webhook(paidEvent(created))).status, 503);
+    assert.equal(t.db.order(created.orderId).status, 'pending');
+    t.setStatus('PAID');
+    const retry = await t.webhook(paidEvent(created));
+    assert.equal(retry.status, 200);
+    assert.equal(t.db.order(created.orderId).status, 'paid');
+    assert.equal(t.calls.notify.length, 1);
+  } finally {
+    await t.close();
+  }
+});
+
+test('PEY_PRECIOS: default de $20, válido y mal formado sin tronar', () => {
+  const warns = [];
+  const log = { warn: (m) => warns.push(m) };
+  assert.deepEqual(pricesFromEnv(undefined, log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
+  assert.deepEqual(pricesFromEnv('{"llavero":0.01}', log), { llavero: 1, placa: 2000, portatarjetas: 2000 });
+  assert.deepEqual(pricesFromEnv('{no es json', log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
+  assert.deepEqual(pricesFromEnv('[1]', log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
+  assert.deepEqual(pricesFromEnv('{"placa":"abc"}', log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
+  assert.equal(warns.length, 3);
 });
