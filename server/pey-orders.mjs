@@ -11,8 +11,8 @@ const INICIALES = /^[A-Z]{1,3}$/;
 const PEY_API = 'https://api.pey.mx';
 const QR_EXPIRATION_S = 900;
 const WEBHOOK_TOLERANCE_S = 5 * 60;
-// Precios de ejemplo en centavos; en producción van en PEY_PRECIOS (JSON en pesos).
-const DEFAULT_PRICES_CENTS = { llavero: 15000, placa: 25000, portatarjetas: 20000 };
+// Precio de demo del hackatón ($20 por pieza) en centavos; después se cambia con PEY_PRECIOS (JSON en pesos).
+const DEFAULT_PRICES_CENTS = { llavero: 2000, placa: 2000, portatarjetas: 2000 };
 
 /** Valida y normaliza un pedido. Devuelve { ok, value } o { ok: false, error }. */
 export function validateOrder(body) {
@@ -26,12 +26,25 @@ export function validateOrder(body) {
   return { ok: true, value: { pieza, iniciales, ghostyRef } };
 }
 
-export function pricesFromEnv(raw = process.env.PEY_PRECIOS) {
+export function pricesFromEnv(raw = process.env.PEY_PRECIOS, log = console) {
   if (!raw) return { ...DEFAULT_PRICES_CENTS };
-  const pesos = JSON.parse(raw);
+  let pesos;
+  try {
+    pesos = JSON.parse(raw);
+  } catch {
+    log.warn('[pey] PEY_PRECIOS no es JSON válido: se usan los precios por defecto');
+    return { ...DEFAULT_PRICES_CENTS };
+  }
+  if (!pesos || typeof pesos !== 'object' || Array.isArray(pesos)) {
+    log.warn('[pey] PEY_PRECIOS debe ser un objeto JSON: se usan los precios por defecto');
+    return { ...DEFAULT_PRICES_CENTS };
+  }
   const prices = { ...DEFAULT_PRICES_CENTS };
   for (const pieza of PIEZAS) {
-    if (pesos[pieza] !== undefined) prices[pieza] = Math.round(Number(pesos[pieza]) * 100);
+    if (pesos[pieza] === undefined) continue;
+    const cents = Math.round(Number(pesos[pieza]) * 100);
+    if (Number.isFinite(cents) && cents > 0) prices[pieza] = cents;
+    else log.warn(`[pey] PEY_PRECIOS.${pieza} inválido: se usa el precio por defecto`);
   }
   return prices;
 }
@@ -90,7 +103,7 @@ export function concept(pieza, iniciales) {
 }
 
 export function paidMessage(order) {
-  return `Pago confirmado, imprimiendo tu ${order.pieza} ${order.iniciales}`;
+  return `Pago confirmado: tu ${order.pieza} ${order.iniciales} entra a la cola de impresión`;
 }
 
 /** Cliente mínimo de la API de Pey. */
@@ -158,8 +171,8 @@ export function peyRouter({
   notify,
   pedidosToken = process.env.PEDIDOS_TOKEN,
   webhookSecret = process.env.PEY_WEBHOOK_SECRET,
-  prices = pricesFromEnv(),
   log = console,
+  prices = pricesFromEnv(undefined, log),
   nowS = () => Math.floor(Date.now() / 1000),
 }) {
   const router = express.Router();
@@ -233,15 +246,18 @@ export function peyRouter({
     try {
       transaction = await pey.getTransaction(event.transactionId);
     } catch (error) {
+      // Sin respuesta de Pey no se registra el webhook: un 5xx hace que Pey lo reintente.
       log.warn(`[pey] no se pudo confirmar ${event.transactionId}: ${error.message}`);
+      return res.status(502).json({ error: 'no se pudo confirmar el pago con Pey' });
     }
     const coversAmount = Math.round(Number(transaction?.amount) * 100) >= order.amount_cents;
     if (transaction?.status !== 'PAID' || !coversAmount) {
+      // Queda 'sin_confirmar' (reintentable) y se responde 503 para que Pey vuelva a avisar y se reconsulte.
       db().recordWebhook(webhookId, 'sin_confirmar');
       log.warn(
         `[pey] pedido ${order.order_id} sigue pendiente: transacción ${event.transactionId} ${transaction?.status ?? 'sin respuesta'}${transaction && !coversAmount ? ' (monto menor)' : ''}`,
       );
-      return res.json({ ok: true, confirmado: false });
+      return res.status(503).json({ ok: false, confirmado: false });
     }
 
     const first = db().markPaid({ orderId: order.order_id, transactionId: event.transactionId, webhookId });
