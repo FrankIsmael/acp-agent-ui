@@ -11,7 +11,8 @@ build/
 .DS_Store
 *.log
 
-.ghosty
+.ghosty/*
+!.ghosty/factory.md
 # Manifiestos privados de respaldo (no contienen URLs firmadas).
 .memory-backups/
 .data/extensions.sqlite*
