@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
@@ -34,7 +35,36 @@ export class PeyDb {
         recibido_en INTEGER NOT NULL,
         resultado TEXT
       );
+      -- Cola de impresión: un trabajo por pedido pagado (folio = numRef). Lo toma el agente de impresión.
+      CREATE TABLE IF NOT EXISTS print_jobs (
+        num_ref TEXT PRIMARY KEY,
+        order_id TEXT NOT NULL UNIQUE,
+        pieza TEXT NOT NULL,
+        iniciales TEXT NOT NULL,
+        ghosty_ref TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'en_cola' CHECK (estado IN ('en_cola', 'imprimiendo', 'terminado', 'error')),
+        motivo TEXT,
+        claimed_by TEXT,
+        claimed_at INTEGER,
+        heartbeat_at INTEGER,
+        created_at INTEGER NOT NULL,
+        started_at INTEGER,
+        finished_at INTEGER,
+        notified_at INTEGER,
+        media_token TEXT NOT NULL,
+        foto_path TEXT,
+        foto_type TEXT,
+        timelapse_path TEXT
+      );
+      CREATE INDEX IF NOT EXISTS print_jobs_queue ON print_jobs (estado, claimed_at, created_at);
     `);
+  }
+
+  /** ¿Algún pedido o trabajo usó ya este numRef? El folio de un trabajo no se puede repetir. */
+  numRefTaken(numRef) {
+    return Boolean(
+      this.db.prepare('SELECT 1 FROM pey_orders WHERE num_ref = ? UNION SELECT 1 FROM print_jobs WHERE num_ref = ?').get(numRef, numRef),
+    );
   }
 
   /** ¿Hay un pedido pendiente con esta referencia? Pey identifica el pago por numRef. */
@@ -115,6 +145,15 @@ export class PeyDb {
               )
               .run(transactionId, now, orderId).changes,
           );
+      // El trabajo de impresión nace aquí y sólo aquí: la primera vez que el pedido pasa a 'paid'.
+      if (changed) {
+        const paid = this.order(orderId);
+        this.db
+          .prepare(
+            'INSERT OR IGNORE INTO print_jobs (num_ref, order_id, pieza, iniciales, ghosty_ref, created_at, media_token) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          )
+          .run(paid.num_ref, orderId, paid.pieza, paid.iniciales, paid.ghosty_ref, now, randomBytes(18).toString('hex'));
+      }
       this.recordWebhook(webhookId, changed ? 'pagado' : 'repetido', now);
       this.db.exec('COMMIT');
       return changed === 1;
@@ -122,6 +161,89 @@ export class PeyDb {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  // ── Cola de impresión ───────────────────────────────────────────────────────────
+
+  job(ref) {
+    return this.db.prepare('SELECT * FROM print_jobs WHERE num_ref = ? OR order_id = ?').get(ref, ref);
+  }
+
+  jobByMediaToken(token) {
+    return this.db.prepare('SELECT * FROM print_jobs WHERE media_token = ?').get(token);
+  }
+
+  /** Toma el trabajo en cola más viejo para un agente. Un solo UPDATE: dos agentes nunca toman el mismo. */
+  claimNextJob(agent, now = Date.now()) {
+    return this.db
+      .prepare(
+        `UPDATE print_jobs SET claimed_by = ?, claimed_at = ?, heartbeat_at = ?
+         WHERE num_ref = (SELECT num_ref FROM print_jobs WHERE estado = 'en_cola' AND claimed_at IS NULL ORDER BY created_at, num_ref LIMIT 1)
+         RETURNING *`,
+      )
+      .get(agent, now, now);
+  }
+
+  /**
+   * El agente reporta el estado de su trabajo. { ok: true, job, final } o { ok: false, code }.
+   * 'final' sólo es true en el reporte que cierra el trabajo (terminado o error).
+   */
+  reportJob({ numRef, agent, estado, motivo, now = Date.now() }) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const job = this.db.prepare('SELECT * FROM print_jobs WHERE num_ref = ?').get(numRef);
+      let result;
+      if (!job) result = { ok: false, code: 'no_existe' };
+      else if (job.claimed_by !== agent) result = { ok: false, code: 'ajeno' };
+      else if (job.estado === 'terminado' || job.estado === 'error') result = { ok: false, code: 'cerrado' };
+      else {
+        const final = estado === 'terminado' || estado === 'error';
+        this.db
+          .prepare(
+            'UPDATE print_jobs SET estado = ?, motivo = ?, heartbeat_at = ?, started_at = COALESCE(started_at, ?), finished_at = ? WHERE num_ref = ?',
+          )
+          .run(estado, estado === 'error' ? motivo : null, now, estado === 'en_cola' ? null : now, final ? now : null, numRef);
+        result = { ok: true, final, job: this.db.prepare('SELECT * FROM print_jobs WHERE num_ref = ?').get(numRef) };
+      }
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  /**
+   * Trabajos abandonados: tomado sin imprimir vuelve a la cola; ya imprimiendo pasa a 'error'
+   * (no se reimprime solo). Devuelve los que pasaron a error para avisar al cliente.
+   */
+  sweepJobs(staleMs, now = Date.now()) {
+    const cutoff = now - staleMs;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db
+        .prepare("UPDATE print_jobs SET claimed_by = NULL, claimed_at = NULL, heartbeat_at = NULL WHERE estado = 'en_cola' AND claimed_at IS NOT NULL AND heartbeat_at < ?")
+        .run(cutoff);
+      const failed = this.db
+        .prepare(
+          "UPDATE print_jobs SET estado = 'error', motivo = 'El agente de impresión dejó de reportar mientras imprimía', finished_at = ? WHERE estado = 'imprimiendo' AND heartbeat_at < ? RETURNING *",
+        )
+        .all(now, cutoff);
+      this.db.exec('COMMIT');
+      return failed;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  setJobMedia(numRef, kind, path, type) {
+    if (kind === 'foto') this.db.prepare('UPDATE print_jobs SET foto_path = ?, foto_type = ? WHERE num_ref = ?').run(path, type, numRef);
+    else this.db.prepare('UPDATE print_jobs SET timelapse_path = ? WHERE num_ref = ?').run(path, numRef);
+  }
+
+  markJobNotified(numRef, now = Date.now()) {
+    this.db.prepare('UPDATE print_jobs SET notified_at = ? WHERE num_ref = ?').run(now, numRef);
   }
 
   close() {

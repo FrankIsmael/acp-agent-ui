@@ -185,7 +185,7 @@ export function peyRouter({
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
     const { pieza, iniciales, ghostyRef } = parsed.value;
     const orderId = randomUUID();
-    const numRef = newNumRef((ref) => db().pendingNumRef(ref));
+    const numRef = newNumRef((ref) => db().numRefTaken(ref));
     const amountCents = prices[pieza];
     // Se guarda antes de pedir el QR para que el numRef quede apartado.
     db().insertOrder({ orderId, numRef, amountCents, pieza, iniciales, ghostyRef });
