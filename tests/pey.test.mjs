@@ -10,7 +10,7 @@ const QR_PNG = Buffer.from('png-falso').toString('base64');
 const quiet = { warn() {}, error() {} };
 
 // Un servidor real en un puerto libre, con Pey y Ghosty falsos.
-async function setup({ txStatus = 'PAID', txAmount, txFails = false, txExtra = {}, qrImage = QR_PNG, renderQr } = {}) {
+async function setup({ txStatus = 'PAID', txAmount, txFails = false, txExtra = {}, qrImage = QR_PNG, renderQr, webLimit, nowMs } = {}) {
   const db = new PeyDb(':memory:');
   const calls = { createQr: [], getTransaction: [], notify: [] };
   let qrN = 0;
@@ -30,7 +30,7 @@ async function setup({ txStatus = 'PAID', txAmount, txFails = false, txExtra = {
   const notify = async (message) => calls.notify.push(message);
   const logs = [];
   const log = { warn: (m) => logs.push(m), error: (m) => logs.push(m) };
-  const app = express().use(peyRouter({ db: () => db, pey, notify, pedidosToken: TOKEN, webhookSecret: SECRET, log, ...(renderQr ? { renderQr } : {}) }));
+  const app = express().use(peyRouter({ db: () => db, pey, notify, pedidosToken: TOKEN, webhookSecret: SECRET, log, ...(renderQr ? { renderQr } : {}), ...(webLimit ? { webLimit } : {}), ...(nowMs ? { nowMs } : {}) }));
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -41,6 +41,10 @@ async function setup({ txStatus = 'PAID', txAmount, txFails = false, txExtra = {
       headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: auth } : {}) },
       body: JSON.stringify(body),
     });
+  const webOrder = (body) =>
+    fetch(`${base}/api/pedidos/web`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const estado = (orderId) => fetch(`${base}/api/pedidos/${encodeURIComponent(orderId)}/estado`);
+  const get = (path) => fetch(`${base}${path}`);
   const webhook = (payload, { id = 'msg_1', ts = Math.floor(Date.now() / 1000), secret = SECRET, path = '/api/pey/webhook' } = {}) => {
     const raw = JSON.stringify(payload);
     return fetch(`${base}${path}`, {
@@ -55,7 +59,7 @@ async function setup({ txStatus = 'PAID', txAmount, txFails = false, txExtra = {
     });
   };
   const close = () => new Promise((resolve) => server.close(() => (db.close(), resolve())));
-  return { db, calls, logs, order, webhook, close, setStatus: (value) => (status = value) };
+  return { db, calls, logs, order, webOrder, estado, get, webhook, close, setStatus: (value) => (status = value) };
 }
 
 const paidEvent = (created, extra = {}) => ({
@@ -357,6 +361,95 @@ test('si falla dibujar el QR: 201 con qrString y sin pedido atorado en error', a
     assert.ok(t.logs.some((m) => m.includes('no se dibujó el QR')));
     assert.equal((await t.webhook(paidEvent(body))).status, 200);
     assert.equal(t.db.order(body.orderId).status, 'paid');
+  } finally {
+    await t.close();
+  }
+});
+
+test('pedido web sin token: 201 con QR, monto y numRef; valida igual que /api/pedidos', async () => {
+  const t = await setup();
+  try {
+    const res = await t.webOrder({ pieza: 'portatarjetas', iniciales: 'ab' });
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.match(body.orderId, /^[0-9a-f-]{36}$/);
+    assert.match(body.numRef, /^\d{7}$/);
+    assert.equal(body.amount, 20);
+    assert.equal(body.qrImage, `data:image/png;base64,${QR_PNG}`);
+    const row = t.db.order(body.orderId);
+    assert.equal(row.ghosty_ref, `web:${body.orderId}`);
+    assert.equal(row.iniciales, 'AB');
+    assert.equal((await t.webOrder({ pieza: 'taza', iniciales: 'AB' })).status, 400);
+    assert.equal((await t.webOrder({ pieza: 'llavero', iniciales: 'ABCD' })).status, 400);
+    assert.equal((await t.webOrder({ pieza: 'llavero', iniciales: '12' })).status, 400);
+    assert.equal(t.calls.createQr.length, 1);
+  } finally {
+    await t.close();
+  }
+});
+
+test('el agente no puede usar un ghostyRef web: (está reservado a la página)', async () => {
+  const t = await setup();
+  try {
+    assert.equal((await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: 'web:x' })).status, 400);
+    assert.equal(t.calls.createQr.length, 0);
+  } finally {
+    await t.close();
+  }
+});
+
+test('límite por IP: 5 pedidos web cada 10 minutos, el sexto → 429; pasada la ventana, vuelve a dejar', async () => {
+  let now = 1_000_000;
+  const t = await setup({ nowMs: () => now });
+  try {
+    for (let i = 0; i < 5; i++) assert.equal((await t.webOrder({ pieza: 'llavero', iniciales: 'A' })).status, 201);
+    const blocked = await t.webOrder({ pieza: 'llavero', iniciales: 'A' });
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+    assert.equal(t.calls.createQr.length, 5);
+    now += 10 * 60 * 1000;
+    assert.equal((await t.webOrder({ pieza: 'llavero', iniciales: 'A' })).status, 201);
+    // El límite es sólo de la ruta pública: el agente con token no se cuenta.
+    assert.equal((await t.order({ pieza: 'llavero', iniciales: 'A', ghostyRef: 'wa:1' })).status, 201);
+  } finally {
+    await t.close();
+  }
+});
+
+test('estado: sólo { status }, pending → paid tras el webhook, sin aviso a Ghosty; orderId inexistente → 404', async () => {
+  const t = await setup();
+  try {
+    const created = await (await t.webOrder({ pieza: 'placa', iniciales: 'FM' })).json();
+    let res = await t.estado(created.orderId);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await res.json(), { status: 'pending' });
+
+    assert.equal((await t.webhook(paidEvent(created))).status, 200);
+    res = await t.estado(created.orderId);
+    assert.deepEqual(await res.json(), { status: 'paid' });
+    assert.equal(t.db.order(created.orderId).status, 'paid');
+    assert.equal(t.calls.notify.length, 0);
+
+    assert.equal((await t.estado('no-existe')).status, 404);
+  } finally {
+    await t.close();
+  }
+});
+
+test('página /pedido: las tres piezas, iniciales de 1 a 3 y espera del pago con el endpoint de estado', async () => {
+  const t = await setup();
+  try {
+    const res = await t.get('/pedido');
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /text\/html/);
+    const html = await res.text();
+    assert.match(html, /name="viewport" content="width=device-width/);
+    for (const pieza of ['llavero', 'placa', 'portatarjetas']) assert.match(html, new RegExp(`value="${pieza}"`));
+    assert.match(html, /maxlength="3"/);
+    assert.match(html, /\/api\/pedidos\/web/);
+    assert.match(html, /\/api\/pedidos\/\$\{encodeURIComponent\(orderId\)\}\/estado/);
+    assert.match(html, /Pago confirmado, imprimiendo tu \$\{pieza\} \$\{iniciales\}/);
   } finally {
     await t.close();
   }

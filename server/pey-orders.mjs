@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 import QRCode from 'qrcode';
 
@@ -13,6 +14,12 @@ const QR_EXPIRATION_S = 900;
 const WEBHOOK_TOLERANCE_S = 5 * 60;
 // Precio de demo del hackatón ($20 por pieza) en centavos; después se cambia con PEY_PRECIOS (JSON en pesos).
 const DEFAULT_PRICES_CENTS = { llavero: 2000, placa: 2000, portatarjetas: 2000 };
+// Pedidos de la página web: su ghostyRef es `web:<orderId>` y no se avisan en Ghosty.
+export const WEB_REF = 'web:';
+export const isWebRef = (ref) => typeof ref === 'string' && ref.startsWith(WEB_REF);
+// 5 pedidos web por IP cada 10 minutos.
+export const WEB_LIMIT = { max: 5, windowMs: 10 * 60 * 1000 };
+const PEDIDO_HTML = readFileSync(new URL('./pedido.html', import.meta.url), 'utf8');
 
 /** Valida y normaliza un pedido. Devuelve { ok, value } o { ok: false, error }. */
 export function validateOrder(body) {
@@ -164,7 +171,34 @@ export function ghostyNotifier({
   };
 }
 
-/** Rutas de cobro: POST /api/pedidos y POST /api/pey/webhook (también /webhooks/pey, la URL ya registrada en Pey). */
+/**
+ * Límite por IP en ventana deslizante (en memoria: basta con una sola instancia). Responde 429
+ * con Retry-After al pasarse; cuenta también los intentos inválidos.
+ */
+export function ipRateLimit({ max, windowMs, now = () => Date.now() }) {
+  const hits = new Map();
+  return (req, res, next) => {
+    const t = now();
+    const ip = req.ip ?? req.socket?.remoteAddress ?? '';
+    const recent = (hits.get(ip) ?? []).filter((at) => t - at < windowMs);
+    if (recent.length >= max) {
+      hits.set(ip, recent);
+      res.set('Retry-After', String(Math.ceil((recent[0] + windowMs - t) / 1000)));
+      return res.status(429).json({ error: 'demasiados pedidos, intenta en unos minutos' });
+    }
+    recent.push(t);
+    hits.set(ip, recent);
+    // Se barren las IPs sin intentos recientes para que el mapa no crezca sin fin.
+    if (hits.size > 10_000) for (const [key, list] of hits) if (!list.some((at) => t - at < windowMs)) hits.delete(key);
+    next();
+  };
+}
+
+/**
+ * Rutas de cobro: POST /api/pedidos (agente, con token), POST /api/pedidos/web y la página
+ * /pedido (públicas), GET /api/pedidos/:orderId/estado y POST /api/pey/webhook (también
+ * /webhooks/pey, la URL ya registrada en Pey).
+ */
 export function peyRouter({
   db,
   pey,
@@ -175,16 +209,13 @@ export function peyRouter({
   prices = pricesFromEnv(undefined, log),
   renderQr = (qrString) => QRCode.toDataURL(qrString, { errorCorrectionLevel: 'M' }),
   nowS = () => Math.floor(Date.now() / 1000),
+  nowMs = () => Date.now(),
+  webLimit = WEB_LIMIT,
 }) {
   const router = express.Router();
 
-  router.post('/api/pedidos', express.json({ limit: '10kb' }), async (req, res) => {
-    if (!pedidosToken || !pey) return res.status(503).json({ error: 'cobro no configurado' });
-    if (!bearerOk(req.get('authorization'), pedidosToken)) return res.status(401).json({ error: 'token inválido' });
-    const parsed = validateOrder(req.body);
-    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-    const { pieza, iniciales, ghostyRef } = parsed.value;
-    const orderId = randomUUID();
+  // Crea el pedido en la base y pide su QR a Pey; responde 201 con el QR o 502.
+  async function createOrder(res, { pieza, iniciales, ghostyRef }, orderId = randomUUID()) {
     const numRef = newNumRef((ref) => db().pendingNumRef(ref));
     const amountCents = prices[pieza];
     // Se guarda antes de pedir el QR para que el numRef quede apartado.
@@ -224,6 +255,40 @@ export function peyRouter({
       qrString: qr.qrString ?? null,
       expiresIn: QR_EXPIRATION_S,
     });
+  }
+
+  router.post('/api/pedidos', express.json({ limit: '10kb' }), async (req, res) => {
+    if (!pedidosToken || !pey) return res.status(503).json({ error: 'cobro no configurado' });
+    if (!bearerOk(req.get('authorization'), pedidosToken)) return res.status(401).json({ error: 'token inválido' });
+    const parsed = validateOrder(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    // El prefijo web: es de los pedidos de la página; sirve para no avisar en Ghosty.
+    if (isWebRef(parsed.value.ghostyRef)) return res.status(400).json({ error: 'ghostyRef no puede empezar con web:' });
+    await createOrder(res, parsed.value);
+  });
+
+  // Pedido desde la página /pedido (respaldo si WhatsApp está caído): público, sin token,
+  // con límite por IP y sin aviso a Ghosty (el cliente ve el pago en la propia página).
+  const limited = ipRateLimit({ max: webLimit.max, windowMs: webLimit.windowMs, now: nowMs });
+  router.post('/api/pedidos/web', limited, express.json({ limit: '10kb' }), async (req, res) => {
+    if (!pey) return res.status(503).json({ error: 'cobro no configurado' });
+    const orderId = randomUUID();
+    const input = req.body && typeof req.body === 'object' ? req.body : {};
+    const parsed = validateOrder({ pieza: input.pieza, iniciales: input.iniciales, ghostyRef: `${WEB_REF}${orderId}` });
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    await createOrder(res, parsed.value, orderId);
+  });
+
+  // Sólo el estado (pending | paid): la página lo consulta para saber cuándo llegó el pago.
+  router.get('/api/pedidos/:orderId/estado', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const order = db().order(req.params.orderId);
+    if (!order) return res.status(404).json({ error: 'pedido no encontrado' });
+    res.json({ status: order.status });
+  });
+
+  router.get('/pedido', (_req, res) => {
+    res.set('Cache-Control', 'no-cache').type('html').send(PEDIDO_HTML);
   });
 
   router.post(['/api/pey/webhook', '/webhooks/pey'], express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
@@ -291,7 +356,7 @@ export function peyRouter({
         `[pey] pago extra: transacción ${event.transactionId} al pedido ${order.order_id}, ya pagado con ${pagadaCon}; revisar devolución`,
       );
     }
-    if (first) {
+    if (first && !isWebRef(order.ghosty_ref)) {
       try {
         await notify({ ghostyRef: order.ghosty_ref, text: paidMessage(order) });
       } catch (error) {
