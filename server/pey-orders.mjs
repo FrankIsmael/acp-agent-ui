@@ -173,6 +173,7 @@ export function peyRouter({
   webhookSecret = process.env.PEY_WEBHOOK_SECRET,
   log = console,
   prices = pricesFromEnv(undefined, log),
+  renderQr = (qrString) => QRCode.toDataURL(qrString, { errorCorrectionLevel: 'M' }),
   nowS = () => Math.floor(Date.now() / 1000),
 }) {
   const router = express.Router();
@@ -205,12 +206,24 @@ export function peyRouter({
     }
     if (qr.id) db().setCodiQrId(orderId, qr.id);
     // Pey puede devolver qrImage null aunque el QR exista: se dibuja desde qrString.
-    const qrImage = qr.qrImage
-      ? `data:image/png;base64,${qr.qrImage}`
-      : qr.qrString
-        ? await QRCode.toDataURL(qr.qrString, { errorCorrectionLevel: 'M' })
-        : null;
-    res.status(201).json({ orderId, numRef, amount: amountCents / 100, qrImage, expiresIn: QR_EXPIRATION_S });
+    // El QR ya está vivo en Pey, así que un fallo al dibujarlo no tumba el pedido: se
+    // responde con qrString para que el agente lo pueda mostrar.
+    let qrImage = qr.qrImage ? `data:image/png;base64,${qr.qrImage}` : null;
+    if (!qrImage && qr.qrString) {
+      try {
+        qrImage = await renderQr(qr.qrString);
+      } catch (error) {
+        log.error(`[pey] no se dibujó el QR del pedido ${orderId}: ${error.message}`);
+      }
+    }
+    res.status(201).json({
+      orderId,
+      numRef,
+      amount: amountCents / 100,
+      qrImage,
+      qrString: qr.qrString ?? null,
+      expiresIn: QR_EXPIRATION_S,
+    });
   });
 
   router.post(['/api/pey/webhook', '/webhooks/pey'], express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
@@ -250,6 +263,15 @@ export function peyRouter({
       log.warn(`[pey] no se pudo confirmar ${event.transactionId}: ${error.message}`);
       return res.status(502).json({ error: 'no se pudo confirmar el pago con Pey' });
     }
+    // Si Pey trae la referencia o el QR de la transacción, tienen que ser los del pedido.
+    const ajena =
+      (transaction?.numRef != null && String(transaction.numRef) !== order.num_ref) ||
+      (transaction?.codiQrId != null && order.codi_qr_id != null && transaction.codiQrId !== order.codi_qr_id);
+    if (ajena) {
+      db().recordWebhook(webhookId, 'no_coincide');
+      log.warn(`[pey] transacción ${event.transactionId} no es del pedido ${order.order_id}: sigue pendiente`);
+      return res.json({ ok: true, confirmado: false });
+    }
     const coversAmount = Math.round(Number(transaction?.amount) * 100) >= order.amount_cents;
     if (transaction?.status !== 'PAID' || !coversAmount) {
       // Queda 'sin_confirmar' (reintentable) y se responde 503 para que Pey vuelva a avisar y se reconsulte.
@@ -261,6 +283,14 @@ export function peyRouter({
     }
 
     const first = db().markPaid({ orderId: order.order_id, transactionId: event.transactionId, webhookId });
+    const pagadaCon = first ? event.transactionId : db().order(order.order_id).transaction_id;
+    if (pagadaCon !== event.transactionId) {
+      // Otro pago al mismo QR: el dinero llegó, pero el pedido ya estaba pagado. Hay que revisarlo a mano.
+      db().recordWebhook(webhookId, 'pago_extra');
+      log.warn(
+        `[pey] pago extra: transacción ${event.transactionId} al pedido ${order.order_id}, ya pagado con ${pagadaCon}; revisar devolución`,
+      );
+    }
     if (first) {
       try {
         await notify({ ghostyRef: order.ghosty_ref, text: paidMessage(order) });

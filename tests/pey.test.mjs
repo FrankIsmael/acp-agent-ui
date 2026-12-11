@@ -10,7 +10,7 @@ const QR_PNG = Buffer.from('png-falso').toString('base64');
 const quiet = { warn() {}, error() {} };
 
 // Un servidor real en un puerto libre, con Pey y Ghosty falsos.
-async function setup({ txStatus = 'PAID', txAmount, txFails = false } = {}) {
+async function setup({ txStatus = 'PAID', txAmount, txFails = false, txExtra = {}, qrImage = QR_PNG, renderQr } = {}) {
   const db = new PeyDb(':memory:');
   const calls = { createQr: [], getTransaction: [], notify: [] };
   let qrN = 0;
@@ -18,17 +18,19 @@ async function setup({ txStatus = 'PAID', txAmount, txFails = false } = {}) {
   const pey = {
     async createQr(body) {
       calls.createQr.push(body);
-      return { id: `qr${++qrN}`, qrString: '{"TYP":20}', qrImage: QR_PNG };
+      return { id: `qr${++qrN}`, qrString: '{"TYP":20}', qrImage };
     },
     async getTransaction(id) {
       calls.getTransaction.push(id);
       if (txFails) throw new Error('Pey caído');
       const order = db.db.prepare('SELECT amount_cents FROM pey_orders LIMIT 1').get();
-      return { id, status, amount: txAmount ?? order.amount_cents / 100 };
+      return { id, status, amount: txAmount ?? order.amount_cents / 100, ...txExtra };
     },
   };
   const notify = async (message) => calls.notify.push(message);
-  const app = express().use(peyRouter({ db: () => db, pey, notify, pedidosToken: TOKEN, webhookSecret: SECRET, log: quiet }));
+  const logs = [];
+  const log = { warn: (m) => logs.push(m), error: (m) => logs.push(m) };
+  const app = express().use(peyRouter({ db: () => db, pey, notify, pedidosToken: TOKEN, webhookSecret: SECRET, log, ...(renderQr ? { renderQr } : {}) }));
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -53,7 +55,7 @@ async function setup({ txStatus = 'PAID', txAmount, txFails = false } = {}) {
     });
   };
   const close = () => new Promise((resolve) => server.close(() => (db.close(), resolve())));
-  return { db, calls, order, webhook, close, setStatus: (value) => (status = value) };
+  return { db, calls, logs, order, webhook, close, setStatus: (value) => (status = value) };
 }
 
 const paidEvent = (created, extra = {}) => ({
@@ -298,4 +300,64 @@ test('PEY_PRECIOS: default de $20, válido y mal formado sin tronar', () => {
   assert.deepEqual(pricesFromEnv('[1]', log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
   assert.deepEqual(pricesFromEnv('{"placa":"abc"}', log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
   assert.equal(warns.length, 3);
+});
+
+test('un segundo pago al mismo QR ya pagado: no avisa otra vez y deja aviso en el log', async () => {
+  const t = await setup();
+  try {
+    const created = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).json();
+    assert.equal((await t.webhook(paidEvent(created), { id: 'msg_a' })).status, 200);
+    const res = await t.webhook(paidEvent(created, { transactionId: '01TXN0000000000000000000002' }), { id: 'msg_b' });
+    assert.equal(res.status, 200);
+    const row = t.db.order(created.orderId);
+    assert.equal(row.status, 'paid');
+    assert.equal(row.transaction_id, '01TXN0000000000000000000001');
+    assert.equal(t.calls.notify.length, 1);
+    assert.equal(t.db.webhookResult('msg_b'), 'pago_extra');
+    assert.ok(t.logs.some((m) => m.includes('pago extra') && m.includes('01TXN0000000000000000000002')));
+  } finally {
+    await t.close();
+  }
+});
+
+test('transacción PAID de otra referencia o de otro QR: el pedido sigue pendiente', async () => {
+  for (const txExtra of [{ numRef: '0000000' }, { codiQrId: 'qr-ajeno' }]) {
+    const t = await setup({ txExtra });
+    try {
+      const created = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).json();
+      const res = await t.webhook(paidEvent(created));
+      assert.equal(res.status, 200);
+      assert.equal(t.db.order(created.orderId).status, 'pending');
+      assert.equal(t.db.webhookResult('msg_1'), 'no_coincide');
+      assert.equal(t.calls.notify.length, 0);
+    } finally {
+      await t.close();
+    }
+  }
+  // Con la misma referencia y el mismo QR, sí paga.
+  const t = await setup({ txExtra: { codiQrId: 'qr1' } });
+  try {
+    const created = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).json();
+    assert.equal((await t.webhook(paidEvent(created))).status, 200);
+    assert.equal(t.db.order(created.orderId).status, 'paid');
+  } finally {
+    await t.close();
+  }
+});
+
+test('si falla dibujar el QR: 201 con qrString y sin pedido atorado en error', async () => {
+  const t = await setup({ qrImage: null, renderQr: () => { throw new Error('qrcode roto'); } });
+  try {
+    const res = await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' });
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.qrImage, null);
+    assert.equal(body.qrString, '{"TYP":20}');
+    assert.equal(t.db.order(body.orderId).codi_qr_id, 'qr1');
+    assert.ok(t.logs.some((m) => m.includes('no se dibujó el QR')));
+    assert.equal((await t.webhook(paidEvent(body))).status, 200);
+    assert.equal(t.db.order(body.orderId).status, 'paid');
+  } finally {
+    await t.close();
+  }
 });
