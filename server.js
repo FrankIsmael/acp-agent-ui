@@ -91,8 +91,8 @@ app.use(
 );
 
 // Cola de impresión (la P2S la atiende un agente local que consulta estas rutas; ver docs/impresion-p2s.md).
-// Sin PRINT_AGENT_TOKENS (y sin PRINT_SIMULATOR=off) corre un simulador interno con un token
-// aleatorio en memoria; con agentes reales configurados el simulador no arranca.
+// Con PRINT_SIMULATOR=on corre además un simulador interno con un token aleatorio en memoria.
+// Apagado (default), sin PRINT_AGENT_TOKENS los trabajos se quedan en_cola esperando al agente real.
 const simAgent = simulatorEnabled() ? simulatorAgent() : null;
 const print = printRouter({
   db: peyDb,
