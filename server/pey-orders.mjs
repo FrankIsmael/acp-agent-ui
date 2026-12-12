@@ -360,13 +360,14 @@ export function peyRouter({
       log.log?.(`[pey] pedido ${order.order_id} pagado (folio ${order.num_ref}, transacción ${event.transactionId}); trabajo de impresión en cola`);
     }
     // Los pedidos de la página web ven el pago en la propia página: no se avisan en Ghosty.
+    // El aviso corre en segundo plano: el turno del agente puede tardar y Pey no debe esperar por él.
     if (first && !isWebRef(order.ghosty_ref)) {
-      try {
-        await notify({ ghostyRef: order.ghosty_ref, text: paidMessage(order) });
-        log.log?.(`[pey] aviso «Pago confirmado» enviado en Ghosty para el pedido ${order.order_id}`);
-      } catch (error) {
-        log.error(`[pey] pedido ${order.order_id} pagado, pero no se avisó en Ghosty: ${error.message}`);
-      }
+      Promise.resolve()
+        .then(() => notify({ ghostyRef: order.ghosty_ref, text: paidMessage(order) }))
+        .then(
+          () => log.log?.(`[pey] aviso «Pago confirmado» enviado en Ghosty para el pedido ${order.order_id}`),
+          (error) => log.error(`[pey] pedido ${order.order_id} pagado, pero no se avisó en Ghosty: ${error.message}`),
+        );
     }
     res.json({ ok: true, pagado: true, duplicado: !first });
   });

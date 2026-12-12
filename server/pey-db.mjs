@@ -57,6 +57,11 @@ export class PeyDb {
         timelapse_path TEXT
       );
       CREATE INDEX IF NOT EXISTS print_jobs_queue ON print_jobs (estado, claimed_at, created_at);
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
     `);
   }
 
@@ -244,6 +249,17 @@ export class PeyDb {
 
   markJobNotified(numRef, now = Date.now()) {
     this.db.prepare('UPDATE print_jobs SET notified_at = ? WHERE num_ref = ?').run(now, numRef);
+  }
+
+  /** Ajustes que el servidor guarda solo (p. ej. el refresh token de Ghosty, que rota en cada uso). */
+  getSetting(key) {
+    return this.db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key)?.value;
+  }
+
+  setSetting(key, value, now = Date.now()) {
+    this.db
+      .prepare('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
+      .run(key, value, now);
   }
 
   close() {

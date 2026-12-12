@@ -13,6 +13,7 @@ import { peyDb } from './server/pey-db.mjs';
 import { parseAgentTokens, printRouter } from './server/print-jobs.mjs';
 import { simulatorAgent, simulatorEnabled, startSimulator } from './server/print-sim.mjs';
 import { ghostyNotifier, peyClient, peyRouter } from './server/pey-orders.mjs';
+import { notifierFromEnv } from './server/ghosty-board.mjs';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const app = express();
@@ -73,6 +74,13 @@ app.get('/healthz', (_request, response) => {
 });
 app.use(morgan('tiny'));
 
+// Aviso al cliente: con GHOSTY_NOTIFY_MODE=board-reply el agente retoma su chat de WhatsApp
+// Business (OAuth de Ghosty, ver docs/avisos-whatsapp.md); si no, turno de partner como antes.
+const notifyCustomer = notifierFromEnv({
+  store: { get: (key) => peyDb().getSetting(key), set: (key, value) => peyDb().setSetting(key, value) },
+  partnerNotifier: ghostyNotifier,
+});
+
 // Cobro CoDi con Pey (POST /api/pedidos y el webhook firmado). Sin PEY_API_KEY ni
 // PEDIDOS_TOKEN los pedidos responden 503; sin PEY_WEBHOOK_SECRET el webhook, 401.
 app.use(
@@ -81,7 +89,7 @@ app.use(
     pey: process.env.PEY_API_KEY
       ? peyClient({ apiKey: process.env.PEY_API_KEY })
       : null,
-    notify: ghostyNotifier(),
+    notify: notifyCustomer,
   }),
 );
 
@@ -91,7 +99,7 @@ app.use(
 const simAgent = simulatorEnabled() ? simulatorAgent() : null;
 const print = printRouter({
   db: peyDb,
-  notify: ghostyNotifier(),
+  notify: notifyCustomer,
   agentTokens: [...parseAgentTokens(process.env.PRINT_AGENT_TOKENS), ...(simAgent ? [simAgent] : [])],
   simulatedAgents: simAgent ? [simAgent.name] : [],
 });

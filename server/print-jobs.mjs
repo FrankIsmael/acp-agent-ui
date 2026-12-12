@@ -134,7 +134,8 @@ export function printRouter({
     if (result.final) {
       const { job } = result;
       log.log?.(`[print] trabajo ${job.num_ref} ${estado}${motivo ? `: ${motivo}` : ''}`);
-      await tell(
+      // En segundo plano: el agente local no espera el turno de Ghosty (puede tardar minutos).
+      void tell(
         job,
         estado === 'terminado'
           ? readyMessage(
