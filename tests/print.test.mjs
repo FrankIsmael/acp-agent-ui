@@ -239,11 +239,13 @@ test('parseAgentTokens ignora renglones vacíos o sin token', () => {
   assert.deepEqual(parseAgentTokens(' a:1 , b:x:y,,c:,:d'), [{ name: 'a', token: '1' }, { name: 'b', token: 'x:y' }]);
 });
 
-test('simulador interno: sólo sin PRINT_AGENT_TOKENS, salvo PRINT_SIMULATOR=on|off', () => {
-  assert.equal(simulatorEnabled({}), true);
-  assert.equal(simulatorEnabled({ PRINT_AGENT_TOKENS: 'mac:x' }), false);
+test('simulador interno: apagado por default, sólo con PRINT_SIMULATOR=on', () => {
+  assert.equal(simulatorEnabled({}), false);
+  assert.equal(simulatorEnabled({ PRINT_AGENT_TOKENS: '' }), false);
   assert.equal(simulatorEnabled({ PRINT_SIMULATOR: 'off' }), false);
-  assert.equal(simulatorEnabled({ PRINT_AGENT_TOKENS: 'mac:x', PRINT_SIMULATOR: 'on' }), true);
+  assert.equal(simulatorEnabled({ PRINT_SIMULATOR: 'yes' }), false);
+  assert.equal(simulatorEnabled({ PRINT_SIMULATOR: 'on' }), true);
+  assert.equal(simulatorEnabled({ PRINT_SIMULATOR: ' ON ', PRINT_AGENT_TOKENS: 'mac:x' }), true);
   const a = simulatorAgent();
   const b = simulatorAgent();
   assert.equal(a.name, SIM_AGENT);
@@ -266,6 +268,21 @@ test('simulador interno: pago → trabajo → terminado, un aviso que dice «imp
     assert.equal(s.sent[0].text, `Tu llavero AB está lista (impresión simulada, folio ${order.numRef})`);
     assert.equal(await simulateOnce({ baseUrl: s.base, token: sim.token, printMs: 0, log: quiet }), null);
     assert.equal((await s.agent('/api/agent/jobs/next', {}, 'otro-token')).status, 401);
+  } finally {
+    await s.close();
+  }
+});
+
+test('sin agentes ni simulador, un pedido pagado se queda en_cola y no se avisa «lista»', async () => {
+  const s = await setup({ agentTokens: [] });
+  try {
+    const order = await s.newOrder();
+    assert.equal((await s.webhook(order)).status, 200);
+    await s.print.sweep();
+    const [job] = s.jobs();
+    assert.equal(job.estado, 'en_cola');
+    assert.equal(job.claimed_by, null);
+    assert.equal(s.sent.length, 0);
   } finally {
     await s.close();
   }
