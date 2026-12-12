@@ -14,6 +14,7 @@ import { parseAgentTokens, printRouter } from './server/print-jobs.mjs';
 import { simulatorAgent, simulatorEnabled, startSimulator } from './server/print-sim.mjs';
 import { notifierFromEnv } from './server/ghosty-board.mjs';
 import { peyClient, peyRouter } from './server/pey-orders.mjs';
+import { pedidosMcpRouter } from './server/pedidos-mcp.mjs';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const app = express();
@@ -87,6 +88,17 @@ app.use(
       ? peyClient({ apiKey: process.env.PEY_API_KEY })
       : null,
     notify,
+  }),
+);
+
+// Servidor MCP de pedidos (POST /mcp) para el agente de Ghosty en WhatsApp: listar_catalogo,
+// cotizar, crear_pedido y estado_pedido. Pide Bearer MCP_TOKEN; sin él responde 503. Ver docs/mcp-pedidos.md.
+app.use(
+  pedidosMcpRouter({
+    db: peyDb,
+    pey: process.env.PEY_API_KEY
+      ? peyClient({ apiKey: process.env.PEY_API_KEY })
+      : null,
   }),
 );
 
