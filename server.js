@@ -10,7 +10,8 @@ import compression from 'compression';
 import express from 'express';
 import morgan from 'morgan';
 import { peyDb } from './server/pey-db.mjs';
-import { printRouter } from './server/print-jobs.mjs';
+import { parseAgentTokens, printRouter } from './server/print-jobs.mjs';
+import { simulatorAgent, simulatorEnabled, startSimulator } from './server/print-sim.mjs';
 import { ghostyNotifier, peyClient, peyRouter } from './server/pey-orders.mjs';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -85,8 +86,15 @@ app.use(
 );
 
 // Cola de impresión (la P2S la atiende un agente local que consulta estas rutas; ver docs/impresion-p2s.md).
-// Sin PRINT_AGENT_TOKENS las rutas del agente responden 503.
-const print = printRouter({ db: peyDb, notify: ghostyNotifier() });
+// Sin PRINT_AGENT_TOKENS (y sin PRINT_SIMULATOR=off) corre un simulador interno con un token
+// aleatorio en memoria; con agentes reales configurados el simulador no arranca.
+const simAgent = simulatorEnabled() ? simulatorAgent() : null;
+const print = printRouter({
+  db: peyDb,
+  notify: ghostyNotifier(),
+  agentTokens: [...parseAgentTokens(process.env.PRINT_AGENT_TOKENS), ...(simAgent ? [simAgent] : [])],
+  simulatedAgents: simAgent ? [simAgent.name] : [],
+});
 app.use(print);
 setInterval(() => void print.sweep(), 60_000).unref();
 
@@ -100,6 +108,7 @@ app.use(
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[web3] http://localhost:${PORT}`);
+  if (simAgent) startSimulator({ baseUrl: `http://127.0.0.1:${PORT}`, token: simAgent.token });
   // Load the app now instead of on the first request: channels that connect by themselves
   // (Slack) should be up before anyone opens the page.
   if (process.env.SLACK_BOT_TOKEN) void import('./build/server/index.js');

@@ -28,8 +28,8 @@ export function parseAgentTokens(raw) {
     .filter((agent) => agent?.token);
 }
 
-export function readyMessage(job, links = {}) {
-  const lines = [`Tu ${job.pieza} ${job.iniciales} está lista`];
+export function readyMessage(job, links = {}, { simulado = false } = {}) {
+  const lines = [simulado ? `Tu ${job.pieza} ${job.iniciales} está lista (impresión simulada, folio ${job.num_ref})` : `Tu ${job.pieza} ${job.iniciales} está lista`];
   if (links.foto) lines.push(`Foto: ${links.foto}`);
   if (links.timelapse) lines.push(`Timelapse: ${links.timelapse}`);
   return lines.join('\n');
@@ -64,6 +64,8 @@ export function printRouter({
   mediaDir = resolve(process.env.PRINT_MEDIA_DIR || '.data/print-media'),
   publicUrl = process.env.PUBLIC_URL,
   staleMs = Number(process.env.PRINT_STALE_SECONDS || 300) * 1000,
+  // Nombres de agentes que no imprimen de verdad (el simulador interno): su aviso lo dice.
+  simulatedAgents = [],
   log = console,
 }) {
   const router = express.Router();
@@ -135,7 +137,11 @@ export function printRouter({
       await tell(
         job,
         estado === 'terminado'
-          ? readyMessage(job, { foto: mediaLink(job, 'foto', job.foto_path), timelapse: mediaLink(job, 'timelapse', job.timelapse_path) })
+          ? readyMessage(
+              job,
+              { foto: mediaLink(job, 'foto', job.foto_path), timelapse: mediaLink(job, 'timelapse', job.timelapse_path) },
+              { simulado: simulatedAgents.includes(req.agent) },
+            )
           : errorMessage(job),
       );
     }

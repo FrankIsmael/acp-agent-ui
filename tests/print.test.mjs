@@ -11,13 +11,14 @@ import { SimulatedPrinter } from '../print-agent/src/simulator.mjs';
 import { PeyDb } from '../server/pey-db.mjs';
 import { peyRouter, signWebhook } from '../server/pey-orders.mjs';
 import { parseAgentTokens, printRouter } from '../server/print-jobs.mjs';
+import { SIM_AGENT, simulateOnce, simulatorAgent, simulatorEnabled } from '../server/print-sim.mjs';
 
 const TOKEN = 'token-de-pedidos-123';
 const SECRET = `whsec_${Buffer.from('secreto-de-pey-para-pruebas').toString('base64')}`;
 const AGENT = 'token-agente-mac';
 const quiet = { warn() {}, error() {}, log() {} };
 
-async function setup({ txStatus = 'PAID', notify, staleMs = 300_000, agentTokens = parseAgentTokens(`mac:${AGENT},mini:token-agente-mini`), publicUrl = 'https://tienda.example' } = {}) {
+async function setup({ txStatus = 'PAID', notify, staleMs = 300_000, agentTokens = parseAgentTokens(`mac:${AGENT},mini:token-agente-mini`), publicUrl = 'https://tienda.example', simulatedAgents = [] } = {}) {
   const db = new PeyDb(':memory:');
   const sent = [];
   const send = notify ?? (async (message) => sent.push(message));
@@ -31,7 +32,7 @@ async function setup({ txStatus = 'PAID', notify, staleMs = 300_000, agentTokens
       return { id, status, amount: order.amount_cents / 100 };
     },
   };
-  const print = printRouter({ db: () => db, notify: send, pedidosToken: TOKEN, agentTokens, mediaDir: mkdtempSync(join(tmpdir(), 'media-')), publicUrl, staleMs, log: quiet });
+  const print = printRouter({ db: () => db, notify: send, pedidosToken: TOKEN, agentTokens, mediaDir: mkdtempSync(join(tmpdir(), 'media-')), publicUrl, staleMs, simulatedAgents, log: quiet });
   const app = express()
     .use(peyRouter({ db: () => db, pey, notify: async () => {}, pedidosToken: TOKEN, webhookSecret: SECRET, log: quiet }))
     .use(print);
@@ -236,4 +237,36 @@ test('subida de medios: tipo y tamaño validados, sólo el agente dueño del tra
 
 test('parseAgentTokens ignora renglones vacíos o sin token', () => {
   assert.deepEqual(parseAgentTokens(' a:1 , b:x:y,,c:,:d'), [{ name: 'a', token: '1' }, { name: 'b', token: 'x:y' }]);
+});
+
+test('simulador interno: sólo sin PRINT_AGENT_TOKENS, salvo PRINT_SIMULATOR=on|off', () => {
+  assert.equal(simulatorEnabled({}), true);
+  assert.equal(simulatorEnabled({ PRINT_AGENT_TOKENS: 'mac:x' }), false);
+  assert.equal(simulatorEnabled({ PRINT_SIMULATOR: 'off' }), false);
+  assert.equal(simulatorEnabled({ PRINT_AGENT_TOKENS: 'mac:x', PRINT_SIMULATOR: 'on' }), true);
+  const a = simulatorAgent();
+  const b = simulatorAgent();
+  assert.equal(a.name, SIM_AGENT);
+  assert.match(a.token, /^[0-9a-f]{64}$/);
+  assert.notEqual(a.token, b.token);
+});
+
+test('simulador interno: pago → trabajo → terminado, un aviso que dice «impresión simulada»; otro token sigue sin entrar', async () => {
+  const sim = simulatorAgent();
+  const s = await setup({ agentTokens: [sim], simulatedAgents: [sim.name] });
+  try {
+    assert.equal(await simulateOnce({ baseUrl: s.base, token: sim.token, printMs: 0, log: quiet }), null);
+    const order = await s.newOrder();
+    assert.equal((await s.webhook(order)).status, 200);
+    assert.equal(await simulateOnce({ baseUrl: s.base, token: sim.token, printMs: 0, log: quiet }), order.numRef);
+    const [job] = s.jobs();
+    assert.equal(job.estado, 'terminado');
+    assert.equal(job.claimed_by, SIM_AGENT);
+    assert.equal(s.sent.length, 1);
+    assert.equal(s.sent[0].text, `Tu llavero AB está lista (impresión simulada, folio ${order.numRef})`);
+    assert.equal(await simulateOnce({ baseUrl: s.base, token: sim.token, printMs: 0, log: quiet }), null);
+    assert.equal((await s.agent('/api/agent/jobs/next', {}, 'otro-token')).status, 401);
+  } finally {
+    await s.close();
+  }
 });
