@@ -30,6 +30,8 @@ export function validateOrder(body) {
   if (!INICIALES.test(iniciales)) return { ok: false, error: 'iniciales: de 1 a 3 letras A-Z' };
   const ghostyRef = typeof input.ghostyRef === 'string' ? input.ghostyRef.trim() : '';
   if (!ghostyRef || ghostyRef.length > 200) return { ok: false, error: 'ghostyRef es obligatorio' };
+  // «.» y «..» no identifican una conversación y fetch los resolvería en la URL del aviso.
+  if (ghostyRef === '.' || ghostyRef === '..') return { ok: false, error: 'ghostyRef inválido' };
   return { ok: true, value: { pieza, iniciales, ghostyRef } };
 }
 
@@ -383,13 +385,15 @@ export function peyRouter({
       log.log?.(`[pey] pedido ${order.order_id} pagado (folio ${order.num_ref}, transacción ${event.transactionId}); trabajo de impresión en cola`);
     }
     // Los pedidos de la página web ven el pago en la propia página: no se avisan en Ghosty.
+    // El aviso corre en segundo plano: Pey recibe su respuesta sin esperar el turno del agente.
     if (first && !isWebRef(order.ghosty_ref)) {
-      try {
-        await notify({ ghostyRef: order.ghosty_ref, text: paidMessage(order) });
-        log.log?.(`[pey] aviso «Pago confirmado» enviado en Ghosty para el pedido ${order.order_id}`);
-      } catch (error) {
-        log.error(`[pey] pedido ${order.order_id} pagado, pero no se avisó en Ghosty: ${error.message}`);
-      }
+      const aviso = { tipo: 'pagado', folio: order.num_ref, pieza: order.pieza };
+      Promise.resolve()
+        .then(() => notify({ ghostyRef: order.ghosty_ref, text: paidMessage(order), aviso }))
+        .then(
+          () => log.log?.(`[pey] aviso «Pago confirmado» enviado en Ghosty para el pedido ${order.order_id}`),
+          (error) => log.error(`[pey] pedido ${order.order_id} pagado, pero no se avisó en Ghosty: ${error.message}`),
+        );
     }
     res.json({ ok: true, pagado: true, duplicado: !first });
   });

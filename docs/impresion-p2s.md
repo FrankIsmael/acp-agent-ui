@@ -15,6 +15,7 @@ Pey ─webhook→ servidor (print_jobs) ←HTTPS─ agente (red local) ─LAN→
 - Estados: `en_cola` → `imprimiendo` → `terminado` | `error` (el motivo queda en `motivo`).
 - Un trabajo tomado que el agente deja de reportar (`PRINT_STALE_SECONDS`, 300 por default) vuelve a `en_cola` si aún no imprimía; si ya imprimía pasa a `error`. **Nada se reimprime ni se reintenta solo.**
 - Si falla la impresora, el cliente recibe un aviso con el folio. Si falla el aviso, el trabajo no cambia.
+- El aviso puede llegar al WhatsApp Business del cliente con `GHOSTY_NOTIFY_MODE=board-reply`: ver [avisos-whatsapp.md](avisos-whatsapp.md).
 
 ## Servidor (variables de entorno)
 
@@ -30,9 +31,9 @@ Consultar por orden: `GET /api/print/jobs/<orderId o numRef>` con `Authorization
 
 Rutas del agente (Bearer del agente): `POST /api/agent/jobs/next` (200 con el trabajo o 204), `POST /api/agent/jobs/:numRef/estado` (`{estado: imprimiendo|terminado|error, motivo}`; `imprimiendo` repetido sirve de latido), `PUT /api/agent/jobs/:numRef/media/foto|timelapse` (`image/jpeg|png`, `video/mp4`).
 
-## Simulador interno (sin impresora ni agente)
+## Simulador interno (sólo pruebas, PRINT_SIMULATOR=on)
 
-Si el servidor arranca **sin** `PRINT_AGENT_TOKENS`, corre un simulador dentro del propio proceso (`server/print-sim.mjs`): genera un token aleatorio que sólo vive en memoria, usa las mismas rutas del agente contra `127.0.0.1`, toma cada trabajo, lo deja 5 s en `imprimiendo` y lo marca `terminado`. El aviso al cliente dice «Tu llavero AB está lista (impresión simulada, folio …)», sin foto ni timelapse. En cuanto pones `PRINT_AGENT_TOKENS` el simulador no arranca y manda el agente real. `PRINT_SIMULATOR=off` lo apaga sin agentes (los trabajos se quedan en cola); `PRINT_SIMULATOR=on` lo enciende aunque haya agentes (compiten por la cola; sólo para pruebas).
+Con `PRINT_SIMULATOR=on` el servidor corre un simulador dentro del propio proceso (`server/print-sim.mjs`): genera un token aleatorio que sólo vive en memoria, usa las mismas rutas del agente contra `127.0.0.1`, toma cada trabajo, lo deja 5 s en `imprimiendo` y lo marca `terminado`. El aviso al cliente dice «Tu llavero AB está lista (impresión simulada, folio …)», sin foto ni timelapse. **Está apagado por default:** sin `PRINT_SIMULATOR=on`, un pedido pagado sin agente se queda `en_cola` y lo imprime el agente real cuando se conecte. Con el simulador encendido y un agente real a la vez, compiten por la cola: no lo dejes encendido en producción con clientes reales.
 
 ## Preparar la P2S (una vez)
 
