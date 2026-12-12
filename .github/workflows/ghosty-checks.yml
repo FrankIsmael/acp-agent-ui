@@ -1,0 +1,12 @@
+# Revisiones de Ghosty: dependencias (paquetes que no existen, typosquats, CVE), SAST (Semgrep), migraciones
+# (squawk), contrato OpenAPI (oasdiff), tamaño del bundle y cobertura del parche. Todo OSS y gratis; vive en
+# blissito/ghosty-dev. Cada job dice «no aplica» si tu repo no lo necesita.
+name: ghosty-checks
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  ghosty-checks:
+    uses: blissito/ghosty-dev/.github/workflows/checks.yml@v1
+    with:
+      runs-on: '"ubuntu-latest"'
