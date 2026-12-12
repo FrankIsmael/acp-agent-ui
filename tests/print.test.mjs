@@ -270,3 +270,20 @@ test('simulador interno: pago → trabajo → terminado, un aviso que dice «imp
     await s.close();
   }
 });
+
+test('el reporte final del agente responde sin esperar el aviso al cliente (segundo plano)', async () => {
+  const sent = [];
+  const t = await setup({ notify: (message) => (sent.push(message), new Promise(() => {})) });
+  const order = await t.newOrder();
+  await t.webhook(order);
+  const { numRef } = await (await t.agent('/api/agent/jobs/next')).json();
+  assert.equal((await t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'imprimiendo' })).status, 200);
+  const done = await Promise.race([
+    t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'terminado' }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('el reporte esperó al aviso')), 2000)),
+  ]);
+  assert.equal(done.status, 200);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].aviso, { tipo: 'terminado', folio: numRef, pieza: 'llavero', ligas: [], simulado: false });
+  await t.close();
+});
