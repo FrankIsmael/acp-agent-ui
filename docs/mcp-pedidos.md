@@ -12,7 +12,7 @@ El servidor Express expone `POST /mcp` para que el agente de Ghosty que atiende 
 | `estado_pedido` | `numRef` | Sólo `{ "estado": … }`: `pending`, `paid`, `imprimiendo`, `terminado` o `error`. |
 
 - Validan igual que `POST /api/pedidos` (`validateOrder`): una pieza desconocida o iniciales que no sean de 1 a 3 letras dan un error legible (`isError: true`, «Entrada inválida: …») y no se crea orden.
-- `crear_pedido` usa el mismo `orderService` de `server/pey-orders.mjs` que `/api/pedidos` y `/api/pedidos/web`, así que el cobro es el mismo. `ghostyRef` es la conversación de Ghosty donde llega el aviso «Pago confirmado» y no puede empezar con `web:`.
+- `crear_pedido` usa el mismo `orderService` de `server/pey-orders.mjs` que `/api/pedidos` y `/api/pedidos/web`, así que el cobro es el mismo. `ghostyRef` es la conversación donde llegan los avisos «Pago confirmado» y «Pieza lista»; no puede empezar con `web:` ni ser `.` o `..`. Con `GHOSTY_NOTIFY_MODE=board-reply` (ver `docs/avisos-whatsapp.md`) debe ser una referencia que el tablero de Sales reconozca: `wa:<teléfono>` (lada incluida, sólo dígitos) o el id de la tarjeta.
 - Ninguna herramienta marca un pedido como pagado ni lo manda a imprimir. Eso sólo lo hace el webhook firmado de Pey (`/api/pey/webhook`), después de confirmar la transacción.
 
 ## Configuración del servidor
@@ -23,11 +23,11 @@ El servidor Express expone `POST /mcp` para que el agente de Ghosty que atiende 
 
 ## Agregarlo en Ghosty
 
-1. En Ghosty Studio abre el agente que atiende el WhatsApp y entra a **Servidores MCP → Agregar servidor**.
+1. En Ghosty Studio abre el agente que atiende el WhatsApp Business (el que tiene el canal **WABA** en *Agentes*; hoy es **Ghosty**, no MiniGhosty, que no tiene canal) y entra a **Servidores MCP → Agregar servidor**.
 2. **URL:** `https://<tu-dominio>/mcp`, por ejemplo `https://robbie.example.com/mcp` (el mismo `PUBLIC_URL` del servidor).
 3. **Autenticación:** token Bearer, con el valor de `MCP_TOKEN`. Ghosty lo manda como `Authorization: Bearer <token>`.
 4. Guarda. Deben aparecer las cuatro herramientas: `listar_catalogo`, `cotizar`, `crear_pedido` y `estado_pedido`.
-5. En el prompt del agente, pide que use `cotizar` y espere el «sí» del cliente antes de `crear_pedido`, y que pase como `ghostyRef` el identificador de la conversación.
+5. En el prompt del agente, pide que use `cotizar` y espere el «sí» del cliente antes de `crear_pedido`, y que pase como `ghostyRef` `wa:` seguido del teléfono del cliente (p. ej. `wa:5212331293536`). Con el folio (`numRef`) puede consultar `estado_pedido` en cualquier momento: responde al instante, no espera el pago.
 
 Para probarlo desde la terminal:
 
@@ -54,7 +54,7 @@ curl -s https://<tu-dominio>/mcp \
 >
 > **Cliente:** Sí.
 >
-> *(`crear_pedido` con `{ "pieza": "placa", "iniciales": "FM", "ghostyRef": "<id de la conversación>" }` → `numRef` 4827153 y el QR)*
+> *(`crear_pedido` con `{ "pieza": "placa", "iniciales": "FM", "ghostyRef": "wa:5212331293536" }` → `numRef` 4827153 y el QR)*
 >
 > **Ghosty:** Listo, escanea este QR desde la app de tu banco. Tu referencia es 4827153 y el QR vence en 15 minutos. *(manda la imagen del QR)*
 >

@@ -238,3 +238,63 @@ test('ninguna herramienta marca pagado ni encola impresión, aunque se lo pidan 
     await t.close();
   }
 });
+
+test('crear_pedido con ghostyRef wa:<teléfono> → pago → el aviso board-reply va a esa conversación del tablero', async () => {
+  const { notifierFromEnv } = await import('../server/ghosty-board.mjs');
+  const db = new PeyDb(':memory:');
+  const fetchCalls = [];
+  const fetchImpl = async (url, init) => {
+    fetchCalls.push({ url: String(url), init });
+    const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return String(url).includes('/oauth2/token') ? json({ access_token: 'at-1', refresh_token: 'rt-1', expires_in: 3600 }) : json({ ok: true });
+  };
+  const env = { GHOSTY_NOTIFY_MODE: 'board-reply', GHOSTY_AGENT_ID: 'agente-ghosty', GHOSTY_OAUTH_CLIENT_ID: 'cid', GHOSTY_OAUTH_REFRESH_TOKEN: 'rt-0' };
+  const notify = notifierFromEnv({ env, db: () => db, fetchImpl, log: quiet });
+  const pey = {
+    async createQr() {
+      return { id: 'qr1', qrString: '{"TYP":20}', qrImage: QR_PNG };
+    },
+    async getTransaction(id) {
+      const order = db.db.prepare('SELECT amount_cents FROM pey_orders LIMIT 1').get();
+      return { id, status: 'PAID', amount: order.amount_cents / 100 };
+    },
+  };
+  const app = express()
+    .use(pedidosMcpRouter({ db: () => db, pey, token: MCP_TOKEN, log: quiet }))
+    .use(peyRouter({ db: () => db, pey, notify, pedidosToken: 'x', webhookSecret: SECRET, log: quiet }));
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const rpc = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${MCP_TOKEN}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'crear_pedido', arguments: { pieza: 'llavero', iniciales: 'IF', ghostyRef: 'wa:5212331293536' } } }),
+    });
+    const result = (await rpc.json()).result;
+    assert.ok(!result.isError, JSON.stringify(result));
+    const { numRef } = result.structuredContent;
+    assert.match(numRef, /^\d{7}$/);
+
+    const raw = JSON.stringify({ type: 'codi.qr.payment_received', transactionId: 'tx_1', numRef });
+    const ts = Math.floor(Date.now() / 1000);
+    const res = await fetch(`${base}/api/pey/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'webhook-id': 'msg_1', 'webhook-timestamp': String(ts), 'webhook-signature': `v1,${signWebhook(SECRET, 'msg_1', ts, raw)}` },
+      body: raw,
+    });
+    assert.equal(res.status, 200);
+    await new Promise((r) => setTimeout(r, 100));
+
+    const replies = fetchCalls.filter((c) => c.url.endsWith('/reply'));
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].url, 'https://www.ghosty.studio/api/v2/agents/agente-ghosty/board/conversations/wa%3A5212331293536/reply');
+    assert.equal(replies[0].init.headers.Authorization, 'Bearer at-1');
+    const { directive } = JSON.parse(replies[0].init.body);
+    assert.ok(directive.includes(numRef), directive);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    db.close();
+  }
+});

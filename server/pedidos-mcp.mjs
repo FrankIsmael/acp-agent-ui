@@ -32,7 +32,7 @@ export const TOOLS = [
       properties: {
         pieza: piezaSchema,
         iniciales: inicialesSchema,
-        ghostyRef: { type: 'string', description: 'Referencia de la conversación de Ghosty (groupId) donde se avisa «Pago confirmado».' },
+        ghostyRef: { type: 'string', description: 'Conversación del cliente donde se le avisa «Pago confirmado» y «Pieza lista». En WhatsApp usa wa:<teléfono del cliente con lada, sólo dígitos> (p. ej. wa:5212331293536) o el id de su tarjeta del tablero de ventas.' },
       },
       required: ['pieza', 'iniciales', 'ghostyRef'],
       additionalProperties: false,
