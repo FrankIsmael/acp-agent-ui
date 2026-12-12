@@ -1,0 +1,25 @@
+name: Backup script
+
+# Runs tests/oracle-backup.test.mjs (deploy/oracle/backup.sh against a sample
+# .data, with a fake oci CLI). No secrets, no network.
+on:
+  pull_request:
+    paths: ['deploy/oracle/**', 'tests/oracle-backup.test.mjs', '.github/workflows/backup-test.yml']
+  push:
+    branches: [main]
+    paths: ['deploy/oracle/**', 'tests/oracle-backup.test.mjs', '.github/workflows/backup-test.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: sudo apt-get install -y -qq sqlite3 >/dev/null
+      - run: npm run test:backup
