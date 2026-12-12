@@ -92,6 +92,8 @@ test('validación: pieza conocida, iniciales A-Z de 1 a 3 (a mayúsculas) y ghos
     { pieza: 'placa', iniciales: '', ghostyRef: 'x' },
     { pieza: 'placa', iniciales: 'Ñ', ghostyRef: 'x' },
     { pieza: 'placa', iniciales: 'AB', ghostyRef: '  ' },
+    { pieza: 'placa', iniciales: 'AB', ghostyRef: '.' },
+    { pieza: 'placa', iniciales: 'AB', ghostyRef: ' .. ' },
     null,
   ]) assert.equal(validateOrder(bad).ok, false, JSON.stringify(bad));
 });

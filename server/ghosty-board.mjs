@@ -79,9 +79,21 @@ export function directiveFor(aviso) {
  * Notificador 'board-reply'. ref = ghostyRef del pedido (teléfono o id de tarjeta), codificado en
  * la URL. 401 → refresca y reintenta una sola vez; 409 reply_failed → error con la causa.
  */
+/**
+ * ¿El ref es «.» o «..»? encodeURIComponent no escapa los puntos y fetch resolvería ese
+ * segmento: el POST acabaría en otra ruta de Ghosty. (Un «%2e» literal sí viaja bien: se
+ * codifica a %252e.) No identifican ninguna conversación, así que se rechazan.
+ */
+export function isDotSegment(ref) {
+  return ref === '.' || ref === '..';
+}
+
 export function boardReplyNotifier({ agentId, auth, baseUrl = GHOSTY_URL, fetchImpl = fetch, log = console }) {
   return async ({ ghostyRef, aviso }) => {
     if (!agentId) throw new Error('falta GHOSTY_AGENT_ID para avisar en WhatsApp');
+    if (typeof ghostyRef !== 'string' || !ghostyRef || isDotSegment(ghostyRef)) {
+      throw new Error(`referencia de conversación inválida para avisar en WhatsApp: ${JSON.stringify(ghostyRef)}`);
+    }
     const url = `${baseUrl}/api/v2/agents/${encodeURIComponent(agentId)}/board/conversations/${encodeURIComponent(ghostyRef)}/reply`;
     const body = JSON.stringify({ directive: directiveFor(aviso) });
     const send = async (force) =>

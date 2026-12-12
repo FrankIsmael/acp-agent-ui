@@ -30,6 +30,8 @@ export function validateOrder(body) {
   if (!INICIALES.test(iniciales)) return { ok: false, error: 'iniciales: de 1 a 3 letras A-Z' };
   const ghostyRef = typeof input.ghostyRef === 'string' ? input.ghostyRef.trim() : '';
   if (!ghostyRef || ghostyRef.length > 200) return { ok: false, error: 'ghostyRef es obligatorio' };
+  // «.» y «..» no identifican una conversación y fetch los resolvería en la URL del aviso.
+  if (ghostyRef === '.' || ghostyRef === '..') return { ok: false, error: 'ghostyRef inválido' };
   return { ok: true, value: { pieza, iniciales, ghostyRef } };
 }
 

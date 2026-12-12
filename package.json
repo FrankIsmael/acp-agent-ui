@@ -22,7 +22,7 @@
     "test:attachments": "node --experimental-strip-types --test tests/attachments.test.mjs",
     "test:artifacts:browser": "node tests/artifacts.browser.mjs",
     "test:demo": "node --experimental-strip-types --test tests/demo.test.mjs tests/demo-ip.test.mjs && node tests/demo.integration.mjs",
-    "test:pey": "node --test tests/pey.test.mjs tests/ghosty-board.test.mjs",
+    "test:pey": "node --test tests/pey.test.mjs tests/ghosty-board.test.mjs test/revision-22.test.mjs",
     "test:print": "node --test tests/print.test.mjs print-agent/test/*.test.mjs"
   },
   "dependencies": {
