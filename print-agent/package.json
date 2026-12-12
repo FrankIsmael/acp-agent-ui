@@ -1,0 +1,15 @@
+{
+  "name": "print-agent",
+  "private": true,
+  "type": "module",
+  "description": "Agente de impresión: toma trabajos de la cola del servidor y los imprime en la Bambu Lab P2S por la red local.",
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "basic-ftp": "^5.0.5",
+    "mqtt": "^5.10.0"
+  }
+}

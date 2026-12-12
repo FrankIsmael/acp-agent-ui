@@ -216,7 +216,7 @@ export function peyRouter({
 
   // Crea el pedido en la base y pide su QR a Pey; responde 201 con el QR o 502.
   async function createOrder(res, { pieza, iniciales, ghostyRef }, orderId = randomUUID()) {
-    const numRef = newNumRef((ref) => db().pendingNumRef(ref));
+    const numRef = newNumRef((ref) => db().numRefTaken(ref));
     const amountCents = prices[pieza];
     // Se guarda antes de pedir el QR para que el numRef quede apartado.
     db().insertOrder({ orderId, numRef, amountCents, pieza, iniciales, ghostyRef });
@@ -356,9 +356,14 @@ export function peyRouter({
         `[pey] pago extra: transacción ${event.transactionId} al pedido ${order.order_id}, ya pagado con ${pagadaCon}; revisar devolución`,
       );
     }
+    if (first) {
+      log.log?.(`[pey] pedido ${order.order_id} pagado (folio ${order.num_ref}, transacción ${event.transactionId}); trabajo de impresión en cola`);
+    }
+    // Los pedidos de la página web ven el pago en la propia página: no se avisan en Ghosty.
     if (first && !isWebRef(order.ghosty_ref)) {
       try {
         await notify({ ghostyRef: order.ghosty_ref, text: paidMessage(order) });
+        log.log?.(`[pey] aviso «Pago confirmado» enviado en Ghosty para el pedido ${order.order_id}`);
       } catch (error) {
         log.error(`[pey] pedido ${order.order_id} pagado, pero no se avisó en Ghosty: ${error.message}`);
       }

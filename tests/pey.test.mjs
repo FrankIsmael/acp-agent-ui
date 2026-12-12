@@ -71,10 +71,10 @@ const paidEvent = (created, extra = {}) => ({
   ...extra,
 });
 
-test('tablas pey_orders y pey_webhook_events en :memory:', () => {
+test('tablas pey_orders, pey_webhook_events y print_jobs en :memory:', () => {
   const db = new PeyDb(':memory:');
   const tables = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r.name);
-  assert.deepEqual(tables, ['pey_orders', 'pey_webhook_events']);
+  assert.deepEqual(tables, ['pey_orders', 'pey_webhook_events', 'print_jobs']);
   const cols = db.db.prepare('PRAGMA table_info(pey_orders)').all().map((c) => c.name);
   assert.deepEqual(cols, ['order_id', 'num_ref', 'codi_qr_id', 'amount_cents', 'pieza', 'iniciales', 'ghosty_ref', 'status', 'transaction_id', 'created_at', 'paid_at']);
   db.close();
@@ -430,6 +430,8 @@ test('estado: sólo { status }, pending → paid tras el webhook, sin aviso a Gh
     assert.deepEqual(await res.json(), { status: 'paid' });
     assert.equal(t.db.order(created.orderId).status, 'paid');
     assert.equal(t.calls.notify.length, 0);
+    // El pedido web también entra a la cola de impresión.
+    assert.equal(t.db.job(created.orderId)?.iniciales, 'FM');
 
     assert.equal((await t.estado('no-existe')).status, 404);
   } finally {
