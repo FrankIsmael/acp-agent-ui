@@ -4,17 +4,14 @@ import { randomBytes } from 'node:crypto';
 // ni un agente externo. Usa las mismas rutas que el agente real (/api/agent/jobs/...), contra
 // el propio servidor, con un token aleatorio que vive sólo en memoria.
 //
-// Se enciende solo cuando NO hay PRINT_AGENT_TOKENS (no hay agente real configurado) y
-// PRINT_SIMULATOR no es "off". En cuanto se configura un agente real, el simulador se apaga.
+// Sólo se enciende con PRINT_SIMULATOR=on explícito. Apagado (el default), un pedido pagado sin agente
+// se queda en_cola esperando al agente real: un pago real nunca se «imprime» en simulado por omisión.
 // El aviso al cliente dice «impresión simulada» para que nadie lo confunda con una pieza real.
 
 export const SIM_AGENT = 'simulador-interno';
 
 export function simulatorEnabled(env = process.env) {
-  const mode = String(env.PRINT_SIMULATOR ?? '').trim().toLowerCase();
-  if (mode === 'off') return false;
-  if (mode === 'on') return true;
-  return !String(env.PRINT_AGENT_TOKENS ?? '').trim();
+  return String(env.PRINT_SIMULATOR ?? '').trim().toLowerCase() === 'on';
 }
 
 /** { name, token } con un token nuevo por arranque; nunca se escribe en disco ni en el log. */
@@ -49,7 +46,7 @@ export async function simulateOnce({ baseUrl, token, printMs = 5_000, sleep = de
 
 /** Corre el simulador cada everyMs hasta que se aborte la señal. */
 export function startSimulator({ baseUrl, token, everyMs = 5_000, printMs = 5_000, log = console, signal }) {
-  log.log?.('[print] SIMULADOR interno activo (sin PRINT_AGENT_TOKENS): los pedidos pagados se «imprimen» en simulado');
+  log.log?.('[print] SIMULADOR interno activo (PRINT_SIMULATOR=on): los pedidos pagados se «imprimen» en simulado');
   const loop = async () => {
     while (!signal?.aborted) {
       let numRef = null;
