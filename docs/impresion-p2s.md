@@ -15,6 +15,7 @@ Pey ─webhook→ servidor (print_jobs) ←HTTPS─ agente (red local) ─LAN→
 - Estados: `en_cola` → `imprimiendo` → `terminado` | `error` (el motivo queda en `motivo`).
 - Un trabajo tomado que el agente deja de reportar (`PRINT_STALE_SECONDS`, 300 por default) vuelve a `en_cola` si aún no imprimía; si ya imprimía pasa a `error`. **Nada se reimprime ni se reintenta solo.**
 - Si falla la impresora, el cliente recibe un aviso con el folio. Si falla el aviso, el trabajo no cambia.
+- El aviso puede llegar al WhatsApp Business del cliente con `GHOSTY_NOTIFY_MODE=board-reply`: ver [avisos-whatsapp.md](avisos-whatsapp.md).
 
 ## Servidor (variables de entorno)
 

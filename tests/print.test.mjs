@@ -273,6 +273,41 @@ test('simulador interno: pago → trabajo → terminado, un aviso que dice «imp
   }
 });
 
+test('el reporte final del agente responde sin esperar el aviso al cliente (segundo plano)', async () => {
+  const sent = [];
+  const t = await setup({ notify: (message) => (sent.push(message), new Promise(() => {})) });
+  const order = await t.newOrder();
+  await t.webhook(order);
+  const { numRef } = await (await t.agent('/api/agent/jobs/next')).json();
+  assert.equal((await t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'imprimiendo' })).status, 200);
+  const done = await Promise.race([
+    t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'terminado' }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('el reporte esperó al aviso')), 2000)),
+  ]);
+  assert.equal(done.status, 200);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].aviso, { tipo: 'terminado', folio: numRef, pieza: 'llavero', ligas: [], simulado: false });
+  await t.close();
+});
+
+test('el barrido de trabajos vencidos no deja colgado el poll del agente si el aviso no resuelve', async () => {
+  const sent = [];
+  const t = await setup({ staleMs: 20, notify: (message) => (sent.push(message), new Promise(() => {})) });
+  const order = await t.newOrder();
+  await t.webhook(order);
+  const { numRef } = await (await t.agent('/api/agent/jobs/next')).json();
+  assert.equal((await t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'imprimiendo' })).status, 200);
+  await new Promise((r) => setTimeout(r, 40));
+  const next = await Promise.race([
+    t.agent('/api/agent/jobs/next'),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('el poll esperó al aviso')), 2000)),
+  ]);
+  assert.equal(next.status, 204);
+  assert.equal(t.jobs()[0].estado, 'error');
+  assert.equal(sent.at(-1).aviso.tipo, 'error');
+  await t.close();
+});
+
 test('sin agentes ni simulador, un pedido pagado se queda en_cola y no se avisa «lista»', async () => {
   const s = await setup({ agentTokens: [] });
   try {

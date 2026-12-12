@@ -10,7 +10,7 @@ const QR_PNG = Buffer.from('png-falso').toString('base64');
 const quiet = { warn() {}, error() {} };
 
 // Un servidor real en un puerto libre, con Pey y Ghosty falsos.
-async function setup({ txStatus = 'PAID', txAmount, txFails = false, txExtra = {}, qrImage = QR_PNG, renderQr, webLimit, nowMs } = {}) {
+async function setup({ txStatus = 'PAID', txAmount, txFails = false, txExtra = {}, qrImage = QR_PNG, renderQr, webLimit, nowMs, notifyImpl } = {}) {
   const db = new PeyDb(':memory:');
   const calls = { createQr: [], getTransaction: [], notify: [] };
   let qrN = 0;
@@ -27,7 +27,7 @@ async function setup({ txStatus = 'PAID', txAmount, txFails = false, txExtra = {
       return { id, status, amount: txAmount ?? order.amount_cents / 100, ...txExtra };
     },
   };
-  const notify = async (message) => calls.notify.push(message);
+  const notify = notifyImpl ? (message) => (calls.notify.push(message), notifyImpl(message)) : async (message) => calls.notify.push(message);
   const logs = [];
   const log = { warn: (m) => logs.push(m), error: (m) => logs.push(m) };
   const app = express().use(peyRouter({ db: () => db, pey, notify, pedidosToken: TOKEN, webhookSecret: SECRET, log, ...(renderQr ? { renderQr } : {}), ...(webLimit ? { webLimit } : {}), ...(nowMs ? { nowMs } : {}) }));
@@ -71,10 +71,10 @@ const paidEvent = (created, extra = {}) => ({
   ...extra,
 });
 
-test('tablas pey_orders, pey_webhook_events y print_jobs en :memory:', () => {
+test('tablas pey_orders, pey_webhook_events, print_jobs y ghosty_oauth en :memory:', () => {
   const db = new PeyDb(':memory:');
   const tables = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r.name);
-  assert.deepEqual(tables, ['pey_orders', 'pey_webhook_events', 'print_jobs']);
+  assert.deepEqual(tables, ['ghosty_oauth', 'pey_orders', 'pey_webhook_events', 'print_jobs']);
   const cols = db.db.prepare('PRAGMA table_info(pey_orders)').all().map((c) => c.name);
   assert.deepEqual(cols, ['order_id', 'num_ref', 'codi_qr_id', 'amount_cents', 'pieza', 'iniciales', 'ghosty_ref', 'status', 'transaction_id', 'created_at', 'paid_at']);
   db.close();
@@ -92,6 +92,8 @@ test('validación: pieza conocida, iniciales A-Z de 1 a 3 (a mayúsculas) y ghos
     { pieza: 'placa', iniciales: '', ghostyRef: 'x' },
     { pieza: 'placa', iniciales: 'Ñ', ghostyRef: 'x' },
     { pieza: 'placa', iniciales: 'AB', ghostyRef: '  ' },
+    { pieza: 'placa', iniciales: 'AB', ghostyRef: '.' },
+    { pieza: 'placa', iniciales: 'AB', ghostyRef: ' .. ' },
     null,
   ]) assert.equal(validateOrder(bad).ok, false, JSON.stringify(bad));
 });
@@ -199,7 +201,11 @@ test('el mismo webhook dos veces: pagada una vez y un solo aviso «Pago confirma
     assert.equal(row.transaction_id, event.transactionId);
     assert.ok(row.paid_at > 0);
     assert.deepEqual(t.calls.notify, [
-      { ghostyRef: 'wa:5215550001111', text: 'Pago confirmado: tu portatarjetas XYZ entra a la cola de impresión' },
+      {
+        ghostyRef: 'wa:5215550001111',
+        text: 'Pago confirmado: tu portatarjetas XYZ entra a la cola de impresión',
+        aviso: { tipo: 'pagado', folio: created.numRef, pieza: 'portatarjetas' },
+      },
     ]);
   } finally {
     await t.close();
@@ -452,6 +458,39 @@ test('página /pedido: las tres piezas, iniciales de 1 a 3 y espera del pago con
     assert.match(html, /\/api\/pedidos\/web/);
     assert.match(html, /\/api\/pedidos\/\$\{encodeURIComponent\(orderId\)\}\/estado/);
     assert.match(html, /Pago confirmado, imprimiendo tu \$\{pieza\} \$\{iniciales\}/);
+  } finally {
+    await t.close();
+  }
+});
+
+test('el webhook responde sin esperar el turno del agente: el aviso corre en segundo plano', async () => {
+  let release;
+  const pending = new Promise((resolve) => (release = resolve));
+  const t = await setup({ notifyImpl: () => pending });
+  try {
+    const created = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: '5215550001111' })).json();
+    const response = await Promise.race([
+      t.webhook(paidEvent(created)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('el webhook esperó al aviso')), 2000)),
+    ]);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).pagado, true);
+    assert.equal(t.calls.notify.length, 1);
+    release();
+  } finally {
+    await t.close();
+  }
+});
+
+test('si el aviso en segundo plano falla, el pedido queda pagado y el error va al log', async () => {
+  const t = await setup({ notifyImpl: async () => { throw new Error('409 reply_failed: lo contesta otro agente'); } });
+  try {
+    const created = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: '5215550001111' })).json();
+    const response = await t.webhook(paidEvent(created));
+    assert.equal(response.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(t.db.order(created.orderId).status, 'paid');
+    assert.ok(t.logs.some((m) => m.includes('no se avisó en Ghosty') && m.includes('lo contesta otro agente')));
   } finally {
     await t.close();
   }

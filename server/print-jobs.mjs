@@ -85,9 +85,9 @@ export function printRouter({
 
   const mediaLink = (job, kind, path) => (publicUrl && path ? `${publicUrl.replace(/\/$/, '')}/api/print/media/${job.media_token}/${kind}` : undefined);
 
-  const tell = async (job, text) => {
+  const tell = async (job, text, aviso = { tipo: job.estado, folio: job.num_ref, pieza: job.pieza }) => {
     try {
-      await notify({ ghostyRef: job.ghosty_ref, text });
+      await notify({ ghostyRef: job.ghosty_ref, text, aviso });
       db().markJobNotified(job.num_ref);
     } catch (error) {
       // El aviso no cambia el resultado del trabajo.
@@ -95,12 +95,12 @@ export function printRouter({
     }
   };
 
-  /** Devuelve a la cola lo tomado sin imprimir y manda a 'error' lo que dejó de reportar (con aviso). */
+  /** Devuelve a la cola lo tomado sin imprimir y manda a 'error' lo que dejó de reportar (aviso en segundo plano). */
   router.sweep = async () => {
     const failed = db().sweepJobs(staleMs);
     for (const job of failed) {
       log.warn(`[print] trabajo ${job.num_ref} sin reporte del agente: pasa a error`);
-      await tell(job, errorMessage(job));
+      void tell(job, errorMessage(job)); // tell atrapa sus errores; el poll del agente no espera el turno de Ghosty
     }
     return failed;
   };
@@ -134,15 +134,13 @@ export function printRouter({
     if (result.final) {
       const { job } = result;
       log.log?.(`[print] trabajo ${job.num_ref} ${estado}${motivo ? `: ${motivo}` : ''}`);
-      await tell(
+      const links = { foto: mediaLink(job, 'foto', job.foto_path), timelapse: mediaLink(job, 'timelapse', job.timelapse_path) };
+      const simulado = simulatedAgents.includes(req.agent);
+      // En segundo plano: el agente de impresión no espera el turno del agente de Ghosty.
+      void tell(
         job,
-        estado === 'terminado'
-          ? readyMessage(
-              job,
-              { foto: mediaLink(job, 'foto', job.foto_path), timelapse: mediaLink(job, 'timelapse', job.timelapse_path) },
-              { simulado: simulatedAgents.includes(req.agent) },
-            )
-          : errorMessage(job),
+        estado === 'terminado' ? readyMessage(job, links, { simulado }) : errorMessage(job),
+        { tipo: estado, folio: job.num_ref, pieza: job.pieza, ligas: estado === 'terminado' ? Object.values(links).filter(Boolean) : [], simulado },
       );
     }
     res.json(publicJob(result.job));
