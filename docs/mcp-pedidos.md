@@ -1,0 +1,67 @@
+# Servidor MCP de pedidos («Paga y se imprime»)
+
+El servidor Express expone `POST /mcp` para que el agente de Ghosty que atiende el WhatsApp de Prototipa Lab cotice, cree el pedido con su QR de CoDi y consulte el estado sin mandar al cliente a otra página. Es MCP por HTTP (Streamable HTTP, sin sesión, respuestas JSON) y vive en `server/pedidos-mcp.mjs`.
+
+## Herramientas
+
+| Herramienta | Entrada | Devuelve |
+|---|---|---|
+| `listar_catalogo` | — | `piezas`: `llavero`, `placa` y `portatarjetas` con `precio` en MXN (de `PEY_PRECIOS`). |
+| `cotizar` | `pieza`, `iniciales` | `precio` y `resumen`. No cobra ni crea pedido. |
+| `crear_pedido` | `pieza`, `iniciales`, `ghostyRef` | `orderId`, `numRef`, `monto`, `qrString`, `expiraEnSegundos` y el QR como imagen PNG. |
+| `estado_pedido` | `numRef` | Sólo `{ "estado": … }`: `pending`, `paid`, `imprimiendo`, `terminado` o `error`. |
+
+- Validan igual que `POST /api/pedidos` (`validateOrder`): una pieza desconocida o iniciales que no sean de 1 a 3 letras dan un error legible (`isError: true`, «Entrada inválida: …») y no se crea orden.
+- `crear_pedido` usa el mismo `orderService` de `server/pey-orders.mjs` que `/api/pedidos` y `/api/pedidos/web`, así que el cobro es el mismo. `ghostyRef` es la conversación de Ghosty donde llega el aviso «Pago confirmado» y no puede empezar con `web:`.
+- Ninguna herramienta marca un pedido como pagado ni lo manda a imprimir. Eso sólo lo hace el webhook firmado de Pey (`/api/pey/webhook`), después de confirmar la transacción.
+
+## Configuración del servidor
+
+1. Genera un token largo, por ejemplo con `openssl rand -hex 32`.
+2. Ponlo en la variable de entorno `MCP_TOKEN` del servidor, nunca en el repo. Sin `MCP_TOKEN`, `/mcp` responde 503. Sin token o con uno equivocado, responde 401.
+3. `crear_pedido` necesita además `PEY_API_KEY`, igual que `/api/pedidos`. El aviso de pago usa `PEY_WEBHOOK_SECRET` y `GHOSTY_*` (ver `.env.example`).
+
+## Agregarlo en Ghosty
+
+1. En Ghosty Studio abre el agente que atiende el WhatsApp y entra a **Servidores MCP → Agregar servidor**.
+2. **URL:** `https://<tu-dominio>/mcp`, por ejemplo `https://robbie.example.com/mcp` (el mismo `PUBLIC_URL` del servidor).
+3. **Autenticación:** token Bearer, con el valor de `MCP_TOKEN`. Ghosty lo manda como `Authorization: Bearer <token>`.
+4. Guarda. Deben aparecer las cuatro herramientas: `listar_catalogo`, `cotizar`, `crear_pedido` y `estado_pedido`.
+5. En el prompt del agente, pide que use `cotizar` y espere el «sí» del cliente antes de `crear_pedido`, y que pase como `ghostyRef` el identificador de la conversación.
+
+Para probarlo desde la terminal:
+
+```sh
+curl -s https://<tu-dominio>/mcp \
+  -H "Authorization: Bearer $MCP_TOKEN" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+## Ejemplo de conversación
+
+> **Cliente:** Hola, ¿qué tienen?
+>
+> *(Ghosty llama `listar_catalogo`)*
+>
+> **Ghosty:** Imprimimos en 3D tu llavero, placa o portatarjetas con tus iniciales. Cada uno cuesta $20. ¿Cuál quieres?
+>
+> **Cliente:** Una placa con FM.
+>
+> *(`cotizar` → `{ "pieza": "placa", "iniciales": "FM", "precio": 20, "resumen": "Placa con iniciales FM: $20.00 MXN, pago con CoDi" }`)*
+>
+> **Ghosty:** Placa con iniciales FM, $20.00 MXN, se paga con CoDi. ¿Te la genero?
+>
+> **Cliente:** Sí.
+>
+> *(`crear_pedido` con `{ "pieza": "placa", "iniciales": "FM", "ghostyRef": "<id de la conversación>" }` → `numRef` 4827153 y el QR)*
+>
+> **Ghosty:** Listo, escanea este QR desde la app de tu banco. Tu referencia es 4827153 y el QR vence en 15 minutos. *(manda la imagen del QR)*
+>
+> *(El cliente paga. Pey avisa por el webhook y Ghosty recibe «Pago confirmado: tu placa FM entra a la cola de impresión».)*
+>
+> **Cliente:** ¿Cómo va mi placa?
+>
+> *(`estado_pedido` con `{ "numRef": "4827153" }` → `{ "estado": "imprimiendo" }`)*
+>
+> **Ghosty:** Ya se está imprimiendo. Te aviso cuando esté lista.

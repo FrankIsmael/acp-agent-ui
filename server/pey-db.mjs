@@ -96,6 +96,11 @@ export class PeyDb {
     return this.db.prepare('SELECT * FROM pey_orders WHERE order_id = ?').get(orderId);
   }
 
+  /** El pedido de una referencia (el numRef no se repite: ver numRefTaken). */
+  orderByNumRef(numRef) {
+    return this.db.prepare('SELECT * FROM pey_orders WHERE num_ref = ? ORDER BY created_at DESC LIMIT 1').get(numRef);
+  }
+
   /** El pedido de un pago: por el QR de Banxico y, si no, por la referencia pendiente. */
   orderForPayment({ codiQrId, numRef }) {
     if (codiQrId) {

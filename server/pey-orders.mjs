@@ -195,6 +195,66 @@ export function ipRateLimit({ max, windowMs, now = () => Date.now() }) {
 }
 
 /**
+ * Crea pedidos: valida antes (validateOrder), aparta el numRef, pide el QR a Pey y lo dibuja si
+ * hace falta. Lo usan POST /api/pedidos, POST /api/pedidos/web y la herramienta MCP crear_pedido.
+ */
+export function orderService({
+  db,
+  pey,
+  log = console,
+  prices = pricesFromEnv(undefined, log),
+  renderQr = (qrString) => QRCode.toDataURL(qrString, { errorCorrectionLevel: 'M' }),
+}) {
+  // Crea el pedido en la base y pide su QR a Pey: 201 con el QR o 502.
+  async function create({ pieza, iniciales, ghostyRef }, orderId = randomUUID()) {
+    const numRef = newNumRef((ref) => db().numRefTaken(ref));
+    const amountCents = prices[pieza];
+    // Se guarda antes de pedir el QR para que el numRef quede apartado.
+    db().insertOrder({ orderId, numRef, amountCents, pieza, iniciales, ghostyRef });
+    let qr;
+    try {
+      qr = await pey.createQr({
+        amount: amountCents / 100,
+        concept: concept(pieza, iniciales),
+        numRef,
+        expiration: QR_EXPIRATION_S,
+        generateImage: true,
+        metadata: { orderId, pieza, iniciales },
+      });
+    } catch (error) {
+      db().deleteOrder(orderId);
+      log.error(`[pey] no se creó el QR del pedido ${orderId}: ${error.message}`);
+      return { status: 502, body: { error: 'Pey no generó el QR' } };
+    }
+    if (qr.id) db().setCodiQrId(orderId, qr.id);
+    // Pey puede devolver qrImage null aunque el QR exista: se dibuja desde qrString.
+    // El QR ya está vivo en Pey, así que un fallo al dibujarlo no tumba el pedido: se
+    // responde con qrString para que el agente lo pueda mostrar.
+    let qrImage = qr.qrImage ? `data:image/png;base64,${qr.qrImage}` : null;
+    if (!qrImage && qr.qrString) {
+      try {
+        qrImage = await renderQr(qr.qrString);
+      } catch (error) {
+        log.error(`[pey] no se dibujó el QR del pedido ${orderId}: ${error.message}`);
+      }
+    }
+    return {
+      status: 201,
+      body: {
+        orderId,
+        numRef,
+        amount: amountCents / 100,
+        qrImage,
+        qrString: qr.qrString ?? null,
+        expiresIn: QR_EXPIRATION_S,
+      },
+    };
+  }
+
+  return { create, prices };
+}
+
+/**
  * Rutas de cobro: POST /api/pedidos (agente, con token), POST /api/pedidos/web y la página
  * /pedido (públicas), GET /api/pedidos/:orderId/estado y POST /api/pey/webhook (también
  * /webhooks/pey, la URL ya registrada en Pey).
@@ -214,48 +274,11 @@ export function peyRouter({
 }) {
   const router = express.Router();
 
-  // Crea el pedido en la base y pide su QR a Pey; responde 201 con el QR o 502.
-  async function createOrder(res, { pieza, iniciales, ghostyRef }, orderId = randomUUID()) {
-    const numRef = newNumRef((ref) => db().numRefTaken(ref));
-    const amountCents = prices[pieza];
-    // Se guarda antes de pedir el QR para que el numRef quede apartado.
-    db().insertOrder({ orderId, numRef, amountCents, pieza, iniciales, ghostyRef });
-    let qr;
-    try {
-      qr = await pey.createQr({
-        amount: amountCents / 100,
-        concept: concept(pieza, iniciales),
-        numRef,
-        expiration: QR_EXPIRATION_S,
-        generateImage: true,
-        metadata: { orderId, pieza, iniciales },
-      });
-    } catch (error) {
-      db().deleteOrder(orderId);
-      log.error(`[pey] no se creó el QR del pedido ${orderId}: ${error.message}`);
-      return res.status(502).json({ error: 'Pey no generó el QR' });
-    }
-    if (qr.id) db().setCodiQrId(orderId, qr.id);
-    // Pey puede devolver qrImage null aunque el QR exista: se dibuja desde qrString.
-    // El QR ya está vivo en Pey, así que un fallo al dibujarlo no tumba el pedido: se
-    // responde con qrString para que el agente lo pueda mostrar.
-    let qrImage = qr.qrImage ? `data:image/png;base64,${qr.qrImage}` : null;
-    if (!qrImage && qr.qrString) {
-      try {
-        qrImage = await renderQr(qr.qrString);
-      } catch (error) {
-        log.error(`[pey] no se dibujó el QR del pedido ${orderId}: ${error.message}`);
-      }
-    }
-    res.status(201).json({
-      orderId,
-      numRef,
-      amount: amountCents / 100,
-      qrImage,
-      qrString: qr.qrString ?? null,
-      expiresIn: QR_EXPIRATION_S,
-    });
-  }
+  const orders = orderService({ db, pey, prices, renderQr, log });
+  const createOrder = async (res, value, orderId) => {
+    const { status, body } = await orders.create(value, orderId);
+    res.status(status).json(body);
+  };
 
   router.post('/api/pedidos', express.json({ limit: '10kb' }), async (req, res) => {
     if (!pedidosToken || !pey) return res.status(503).json({ error: 'cobro no configurado' });

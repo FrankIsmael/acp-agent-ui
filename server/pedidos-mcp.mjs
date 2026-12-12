@@ -1,0 +1,163 @@
+import express from 'express';
+import { bearerOk, isWebRef, orderService, PIEZAS, validateOrder } from './pey-orders.mjs';
+
+// Servidor MCP de pedidos (POST /mcp, Streamable HTTP sin sesión, respuestas JSON): el agente
+// de Ghosty que atiende WhatsApp cotiza, crea el pedido con su QR de CoDi y consulta el estado
+// sin mandar al cliente a otra página. Ninguna herramienta marca pagado ni toca la cola de
+// impresión: eso sólo lo hace el webhook firmado de Pey (pey-orders.mjs).
+
+const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const SERVER_INFO = { name: 'pedidos-ghosty', title: 'Pedidos Paga y se imprime', version: '1.0.0' };
+const NOMBRES = { llavero: 'Llavero', placa: 'Placa', portatarjetas: 'Portatarjetas' };
+
+const piezaSchema = { type: 'string', enum: PIEZAS, description: `Pieza: ${PIEZAS.join(', ')}.` };
+const inicialesSchema = { type: 'string', pattern: '^[A-Za-z]{1,3}$', description: 'De 1 a 3 letras A-Z, sin acentos (se pasan a mayúsculas).' };
+
+export const TOOLS = [
+  {
+    name: 'listar_catalogo',
+    description: 'Lista las piezas que se pueden pedir (llavero, placa, portatarjetas) con su precio en pesos. No crea nada.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'cotizar',
+    description: 'Da el precio y el resumen de una pieza con las iniciales del cliente. No cobra ni crea pedido: úsala para confirmar con el cliente antes de crear_pedido.',
+    inputSchema: { type: 'object', properties: { pieza: piezaSchema, iniciales: inicialesSchema }, required: ['pieza', 'iniciales'], additionalProperties: false },
+  },
+  {
+    name: 'crear_pedido',
+    description: 'Crea el pedido y su cobro CoDi con Pey. Devuelve orderId, numRef (referencia de 7 dígitos), el monto y el QR para que el cliente pague desde la app de su banco. Llámala sólo cuando el cliente ya confirmó pieza e iniciales. El pedido queda «pending» hasta que Pey confirme el pago.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: piezaSchema,
+        iniciales: inicialesSchema,
+        ghostyRef: { type: 'string', description: 'Referencia de la conversación de Ghosty (groupId) donde se avisa «Pago confirmado».' },
+      },
+      required: ['pieza', 'iniciales', 'ghostyRef'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'estado_pedido',
+    description: 'Estado de un pedido por su numRef: pending (sin pagar), paid (pagado, en cola), imprimiendo, terminado o error. Sólo devuelve el estado.',
+    inputSchema: { type: 'object', properties: { numRef: { type: 'string', pattern: '^\\d{7}$', description: 'Referencia de 7 dígitos que dio crear_pedido.' } }, required: ['numRef'], additionalProperties: false },
+  },
+];
+
+const pesos = (cents) => cents / 100;
+const text = (value) => (typeof value === 'string' ? value : JSON.stringify(value));
+const ok = (data, extra = []) => ({ content: [{ type: 'text', text: text(data) }, ...extra], structuredContent: data });
+const fail = (message) => ({ content: [{ type: 'text', text: message }], isError: true });
+
+/** Estado público de un pedido: el del cobro y, ya pagado, el de su trabajo de impresión. */
+export function orderEstado(db, numRef) {
+  const order = db.orderByNumRef(numRef);
+  if (!order) return null;
+  if (order.status !== 'paid') return 'pending';
+  const job = db.job(order.order_id);
+  return job && ['imprimiendo', 'terminado', 'error'].includes(job.estado) ? job.estado : 'paid';
+}
+
+/** Las cuatro herramientas; `db` es la función que da la base (como en peyRouter). */
+export function pedidosTools({ db, pey, log = console, prices, renderQr }) {
+  const orders = orderService({ db, pey, log, ...(prices ? { prices } : {}), ...(renderQr ? { renderQr } : {}) });
+  // Misma validación que /api/pedidos; cotizar no lleva ghostyRef, así que se pone uno de relleno.
+  const check = ({ pieza, iniciales }, ghostyRef = 'cotizacion') => validateOrder({ pieza, iniciales, ghostyRef });
+
+  return {
+    listar_catalogo() {
+      return ok({ piezas: PIEZAS.map((pieza) => ({ pieza, nombre: NOMBRES[pieza], precio: pesos(orders.prices[pieza]), moneda: 'MXN' })) });
+    },
+    cotizar(args) {
+      const parsed = check(args);
+      if (!parsed.ok) return fail(`Entrada inválida: ${parsed.error}`);
+      const { pieza, iniciales } = parsed.value;
+      const precio = pesos(orders.prices[pieza]);
+      return ok({ pieza, iniciales, precio, moneda: 'MXN', resumen: `${NOMBRES[pieza]} con iniciales ${iniciales}: $${precio.toFixed(2)} MXN, pago con CoDi` });
+    },
+    async crear_pedido(args) {
+      const parsed = validateOrder(args);
+      if (!parsed.ok) return fail(`Entrada inválida: ${parsed.error}`);
+      if (isWebRef(parsed.value.ghostyRef)) return fail('Entrada inválida: ghostyRef no puede empezar con web:');
+      if (!pey) return fail('El cobro no está configurado en el servidor (falta PEY_API_KEY).');
+      const { status, body } = await orders.create(parsed.value);
+      if (status !== 201) return fail(`No se pudo crear el cobro: ${body.error}`);
+      const image = body.qrImage?.match(/^data:(image\/\w+);base64,(.+)$/);
+      return ok(
+        { orderId: body.orderId, numRef: body.numRef, monto: body.amount, moneda: 'MXN', qrString: body.qrString, expiraEnSegundos: body.expiresIn },
+        image ? [{ type: 'image', mimeType: image[1], data: image[2] }] : [],
+      );
+    },
+    estado_pedido(args) {
+      const numRef = typeof args?.numRef === 'string' ? args.numRef.trim() : String(args?.numRef ?? '');
+      if (!/^\d{7}$/.test(numRef)) return fail('Entrada inválida: numRef son 7 dígitos');
+      const estado = orderEstado(db(), numRef);
+      if (!estado) return fail('No existe un pedido con ese numRef');
+      return ok({ estado });
+    },
+  };
+}
+
+/** Router de POST /mcp protegido con MCP_TOKEN (Authorization: Bearer). */
+export function pedidosMcpRouter({ db, pey, token = process.env.MCP_TOKEN, log = console, prices, renderQr }) {
+  const router = express.Router();
+  let tools;
+  const getTools = () => (tools ??= pedidosTools({ db, pey, log, prices, renderQr }));
+
+  async function handle(message) {
+    const { id, method, params } = message ?? {};
+    const reply = (result) => ({ jsonrpc: '2.0', id, result });
+    const error = (code, msg) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message: msg } });
+    if (message?.jsonrpc !== '2.0' || typeof method !== 'string') return error(-32600, 'petición JSON-RPC inválida');
+    // Notificaciones (sin id): no llevan respuesta.
+    if (id === undefined) return null;
+    switch (method) {
+      case 'initialize': {
+        const asked = params?.protocolVersion;
+        return reply({
+          protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: SERVER_INFO,
+          instructions: 'Pedidos «Paga y se imprime»: listar_catalogo → cotizar → (el cliente confirma) → crear_pedido → estado_pedido. El pago lo confirma Pey; ninguna herramienta lo marca.',
+        });
+      }
+      case 'ping':
+        return reply({});
+      case 'tools/list':
+        return reply({ tools: TOOLS });
+      case 'tools/call': {
+        const name = params?.name;
+        if (!TOOLS.some((tool) => tool.name === name)) return error(-32602, `herramienta desconocida: ${name}`);
+        const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+        try {
+          return reply(await getTools()[name](args));
+        } catch (err) {
+          log.error(`[mcp] ${name} falló: ${err.message}`);
+          return reply(fail('Error interno al ejecutar la herramienta'));
+        }
+      }
+      default:
+        return error(-32601, `método no soportado: ${method}`);
+    }
+  }
+
+  router.all('/mcp', (req, res, next) => {
+    if (!token) return res.status(503).json({ error: 'MCP no configurado (falta MCP_TOKEN)' });
+    if (!bearerOk(req.get('authorization'), token)) {
+      return res.status(401).set('WWW-Authenticate', 'Bearer').json({ error: 'token inválido' });
+    }
+    next();
+  });
+  // Sin sesión ni stream de servidor: GET (SSE) y DELETE no aplican.
+  router.get('/mcp', (_req, res) => res.status(405).set('Allow', 'POST').end());
+  router.delete('/mcp', (_req, res) => res.status(405).set('Allow', 'POST').end());
+  router.post('/mcp', express.json({ limit: '64kb' }), async (req, res) => {
+    const batch = Array.isArray(req.body);
+    const messages = batch ? req.body : [req.body];
+    const replies = (await Promise.all(messages.map(handle))).filter(Boolean);
+    if (!replies.length) return res.status(202).end();
+    res.json(batch ? replies : replies[0]);
+  });
+  return router;
+}
