@@ -95,12 +95,12 @@ export function printRouter({
     }
   };
 
-  /** Devuelve a la cola lo tomado sin imprimir y manda a 'error' lo que dejó de reportar (con aviso). */
+  /** Devuelve a la cola lo tomado sin imprimir y manda a 'error' lo que dejó de reportar (aviso en segundo plano). */
   router.sweep = async () => {
     const failed = db().sweepJobs(staleMs);
     for (const job of failed) {
       log.warn(`[print] trabajo ${job.num_ref} sin reporte del agente: pasa a error`);
-      await tell(job, errorMessage(job));
+      void tell(job, errorMessage(job)); // tell atrapa sus errores; el poll del agente no espera el turno de Ghosty
     }
     return failed;
   };
