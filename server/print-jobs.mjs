@@ -116,6 +116,7 @@ export function printRouter({
     await router.sweep();
     const job = db().claimNextJob(req.agent);
     if (!job) return res.status(204).end();
+    log.log?.(`[print] trabajo ${job.num_ref} tomado por el agente ${req.agent}`);
     res.json({ numRef: job.num_ref, pieza: job.pieza, iniciales: job.iniciales });
   });
 
@@ -130,6 +131,7 @@ export function printRouter({
     }
     if (result.final) {
       const { job } = result;
+      log.log?.(`[print] trabajo ${job.num_ref} ${estado}${motivo ? `: ${motivo}` : ''}`);
       await tell(
         job,
         estado === 'terminado'
