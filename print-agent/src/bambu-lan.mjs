@@ -1,0 +1,138 @@
+import { execFile } from 'node:child_process';
+import { basename } from 'node:path';
+import { promisify } from 'node:util';
+
+// Adaptador de la Bambu Lab P2S en modo «Solo LAN» + Modo Desarrollador:
+//   archivo por FTPS implícito (990, usuario bblp) · órdenes y estado por MQTT TLS (8883, usuario bblp).
+// ⚠️ Escrito con el protocolo LAN publicado por la comunidad y probado sólo con clientes falsos
+// (print-agent/test/bambu-lan.test.mjs). La prueba con la impresora real la hace el dueño (docs/impresion-p2s.md).
+
+const run = promisify(execFile);
+const RUNNING = new Set(['PREPARE', 'SLICING', 'RUNNING', 'PAUSE']);
+
+export class BambuLanPrinter {
+  constructor({ ip, serial, accessCode, mqttConnect, ftpFactory, startTimeoutMs = 90_000, now = Date.now, log = console, ffmpeg = 'ffmpeg' }) {
+    if (!ip || !serial || !accessCode) throw new Error('faltan BAMBU_IP, BAMBU_SERIAL o BAMBU_ACCESS_CODE');
+    Object.assign(this, { ip, serial, accessCode, startTimeoutMs, now, log, ffmpeg });
+    this.mqttConnect = mqttConnect ?? (async (url, opts) => (await import('mqtt')).default.connect(url, opts));
+    this.ftpFactory = ftpFactory ?? (async () => new (await import('basic-ftp')).Client());
+    this.print = {}; // último estado reportado por la impresora (se va fusionando)
+    this.client = null;
+    this.startedAt = 0;
+  }
+
+  async connect() {
+    if (this.client) return this.client;
+    const client = await this.mqttConnect(`mqtts://${this.ip}:8883`, {
+      username: 'bblp',
+      password: this.accessCode,
+      rejectUnauthorized: false, // la P2S usa un certificado propio
+      reconnectPeriod: 5_000,
+      connectTimeout: 15_000,
+    });
+    client.on('message', (_topic, payload) => {
+      try {
+        Object.assign(this.print, JSON.parse(String(payload))?.print ?? {});
+      } catch {
+        /* mensajes que no son JSON se ignoran */
+      }
+    });
+    client.subscribe(`device/${this.serial}/report`);
+    this.client = client;
+    return client;
+  }
+
+  async uploadFile(file) {
+    const ftp = await this.ftpFactory();
+    try {
+      await ftp.access({ host: this.ip, port: 990, user: 'bblp', password: this.accessCode, secure: 'implicit', secureOptions: { rejectUnauthorized: false } });
+      await ftp.uploadFrom(file, basename(file));
+    } finally {
+      ftp.close();
+    }
+    return basename(file);
+  }
+
+  async start({ job, model }) {
+    const client = await this.connect();
+    const remote = await this.uploadFile(model.file);
+    this.print = { gcode_state: undefined };
+    this.startedAt = this.now();
+    const command = {
+      print: {
+        sequence_id: '0',
+        command: 'project_file',
+        param: 'Metadata/plate_1.gcode',
+        subtask_name: `ghosty-${job.numRef}`,
+        url: `ftp:///${remote}`,
+        timelapse: true,
+        bed_leveling: true,
+        flow_cali: false,
+        vibration_cali: true,
+        layer_inspect: false,
+        use_ams: false,
+        project_id: '0',
+        profile_id: '0',
+        task_id: '0',
+        subtask_id: '0',
+      },
+    };
+    await new Promise((resolve, reject) => client.publish(`device/${this.serial}/request`, JSON.stringify(command), (error) => (error ? reject(error) : resolve())));
+    // La impresora tiene que pasar a preparar/imprimir; si no, no aceptó el trabajo.
+    const deadline = this.now() + this.startTimeoutMs;
+    while (!RUNNING.has(this.print.gcode_state)) {
+      // Un FAILED de la impresión anterior puede seguir en sus reportes: sólo cuenta que pase a preparar/imprimir.
+      if (this.now() > deadline) throw new Error('la impresora no respondió al enviar el trabajo');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+
+  async status() {
+    await this.connect();
+    const state = this.print.gcode_state;
+    if (state === 'FINISH') return { state: 'finished' };
+    if (state === 'FAILED') return { state: 'failed', reason: `la impresora reportó fallo${this.print.print_error ? ` (código ${this.print.print_error})` : ''}` };
+    if (RUNNING.has(state)) return { state: 'running', progress: this.print.mc_percent };
+    throw new Error(`estado inesperado de la impresora: ${state ?? 'sin datos'}`);
+  }
+
+  /** Un cuadro de la cámara (RTSP de la P2S) con ffmpeg; null si no se puede. */
+  async photo() {
+    try {
+      const { stdout } = await run(
+        this.ffmpeg,
+        ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-i', `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`, '-frames:v', '1', '-f', 'image2', '-c:v', 'mjpeg', '-'],
+        { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
+      );
+      return stdout.length ? stdout : null;
+    } catch (error) {
+      this.log.warn(`[bambu] sin foto: ${error.message}`);
+      return null;
+    }
+  }
+
+  /** El timelapse más reciente de /timelapse en la tarjeta SD (FTPS); null si no hay uno posterior al inicio. */
+  async timelapse() {
+    const ftp = await this.ftpFactory();
+    try {
+      await ftp.access({ host: this.ip, port: 990, user: 'bblp', password: this.accessCode, secure: 'implicit', secureOptions: { rejectUnauthorized: false } });
+      const files = (await ftp.list('/timelapse')).filter((f) => f.name.endsWith('.mp4') && (f.modifiedAt?.getTime() ?? 0) >= this.startedAt - 60_000);
+      const latest = files.sort((a, b) => b.modifiedAt - a.modifiedAt)[0];
+      if (!latest) return null;
+      const chunks = [];
+      const { Writable } = await import('node:stream');
+      await ftp.downloadTo(new Writable({ write: (chunk, _e, done) => (chunks.push(chunk), done()) }), `/timelapse/${latest.name}`);
+      return Buffer.concat(chunks);
+    } catch (error) {
+      this.log.warn(`[bambu] sin timelapse: ${error.message}`);
+      return null;
+    } finally {
+      ftp.close();
+    }
+  }
+
+  close() {
+    this.client?.end();
+    this.client = null;
+  }
+}

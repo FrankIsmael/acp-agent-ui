@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { runOnce } from '../src/agent.mjs';
+import { BambuLanPrinter } from '../src/bambu-lan.mjs';
+import { stubModels } from '../src/models.mjs';
+import { SimulatedPrinter } from '../src/simulator.mjs';
+
+const quiet = { warn() {}, error() {}, log() {} };
+
+function fakeApi(job = { numRef: '1234567', pieza: 'llavero', iniciales: 'AB' }, { uploadFails = false } = {}) {
+  const calls = [];
+  let pending = job;
+  return {
+    calls,
+    next: async () => {
+      const current = pending;
+      pending = null;
+      return current;
+    },
+    report: async (...args) => calls.push(['report', ...args]),
+    upload: async (n, kind) => {
+      if (uploadFails) throw new Error('sin red');
+      calls.push(['upload', kind]);
+    },
+  };
+}
+
+test('éxito: imprimiendo → foto → timelapse → terminado', async () => {
+  const api = fakeApi();
+  await runOnce({ api, printer: new SimulatedPrinter({ ticks: 2 }), models: stubModels(), log: quiet, sleep: async () => {} });
+  assert.deepEqual(api.calls, [['report', '1234567', 'imprimiendo'], ['upload', 'foto'], ['upload', 'timelapse'], ['report', '1234567', 'terminado']]);
+});
+
+test('sin trabajos no hace nada', async () => {
+  const api = fakeApi(null);
+  assert.equal(await runOnce({ api, printer: new SimulatedPrinter(), models: stubModels(), log: quiet }), null);
+});
+
+test('la foto o el timelapse fallidos no impiden terminar', async () => {
+  const api = fakeApi(undefined, { uploadFails: true });
+  await runOnce({ api, printer: new SimulatedPrinter(), models: stubModels(), log: quiet, sleep: async () => {} });
+  assert.deepEqual(api.calls.at(-1), ['report', '1234567', 'terminado']);
+});
+
+test('falla de la impresora a media impresión → error con el motivo, sin terminar', async () => {
+  const api = fakeApi();
+  await runOnce({ api, printer: new SimulatedPrinter({ fail: 'print', ticks: 3 }), models: stubModels(), log: quiet, sleep: async () => {} });
+  assert.deepEqual(api.calls.at(-1), ['report', '1234567', 'error', 'simulador: filamento atascado']);
+  assert.ok(!api.calls.some((c) => c[2] === 'terminado'));
+});
+
+test('iniciales o pieza inválidas se rechazan antes de imprimir', async () => {
+  for (const job of [{ numRef: '1', pieza: 'llavero', iniciales: 'abcd' }, { numRef: '1', pieza: 'taza', iniciales: 'AB' }]) {
+    const api = fakeApi(job);
+    const printer = new SimulatedPrinter();
+    await runOnce({ api, printer, models: stubModels(), log: quiet });
+    assert.equal(printer.started.length, 0);
+    assert.equal(api.calls[0][2], 'error');
+  }
+});
+
+test('tiempo máximo de impresión excedido → error', async () => {
+  const api = fakeApi();
+  let t = 0;
+  await runOnce({ api, printer: new SimulatedPrinter({ ticks: 99 }), models: stubModels(), log: quiet, sleep: async () => {}, now: () => (t += 60_000), printTimeoutMs: 120_000 });
+  assert.match(api.calls.at(-1)[3], /tiempo máximo/);
+});
+
+test('latido: mientras imprime reporta «imprimiendo» cada heartbeatMs', async () => {
+  const api = fakeApi();
+  let t = 0;
+  await runOnce({ api, printer: new SimulatedPrinter({ ticks: 6 }), models: stubModels(), log: quiet, sleep: async () => {}, now: () => (t += 10_000), heartbeatMs: 30_000 });
+  assert.ok(api.calls.filter((c) => c[0] === 'report' && c[2] === 'imprimiendo').length > 1);
+});
+
+// ── Adaptador Bambu LAN con MQTT y FTPS falsos ─────────────────────────────────
+function fakeBambu({ states = ['RUNNING'], startTimeoutMs = 600 } = {}) {
+  const handlers = {};
+  const published = [];
+  const uploaded = [];
+  const client = {
+    on: (event, fn) => (handlers[event] = fn),
+    subscribe: (topic) => published.push(['subscribe', topic]),
+    publish: (topic, payload, cb) => {
+      published.push([topic, JSON.parse(payload)]);
+      // La impresora contesta con su estado después de recibir la orden.
+      setTimeout(() => states.forEach((s) => handlers.message('t', JSON.stringify({ print: { gcode_state: s } }))), 5);
+      cb();
+    },
+    end() {},
+  };
+  const ftp = { access: async (o) => uploaded.push(['access', o.port, o.user, o.secure]), uploadFrom: async (f, name) => uploaded.push(['upload', name]), close() {} };
+  const printer = new BambuLanPrinter({ ip: '192.168.1.50', serial: 'SERIAL1', accessCode: 'codigo', mqttConnect: async () => client, ftpFactory: async () => ftp, startTimeoutMs, log: quiet });
+  return { printer, published, uploaded, push: (print) => handlers.message('t', JSON.stringify({ print })) };
+}
+
+test('Bambu LAN: sube el 3mf por FTPS y manda project_file por MQTT al tópico de su serie', async () => {
+  const b = fakeBambu();
+  await b.printer.start({ job: { numRef: '7654321' }, model: { file: '/tmp/llavero-AB.3mf' } });
+  assert.deepEqual(b.uploaded, [['access', 990, 'bblp', 'implicit'], ['upload', 'llavero-AB.3mf']]);
+  const [topic, payload] = b.published.find((p) => p[0] === 'device/SERIAL1/request');
+  assert.equal(topic, 'device/SERIAL1/request');
+  assert.equal(payload.print.command, 'project_file');
+  assert.equal(payload.print.url, 'ftp:///llavero-AB.3mf');
+  assert.equal(payload.print.subtask_name, 'ghosty-7654321');
+  assert.deepEqual(b.published[0], ['subscribe', 'device/SERIAL1/report']);
+});
+
+test('Bambu LAN: si la impresora no pasa a imprimir, falla (no se queda esperando)', async () => {
+  const b = fakeBambu({ states: ['IDLE'], startTimeoutMs: 80 });
+  await assert.rejects(b.printer.start({ job: { numRef: '1' }, model: { file: '/tmp/x.3mf' } }), /no respondió/);
+});
+
+test('Bambu LAN: status traduce gcode_state', async () => {
+  const b = fakeBambu();
+  await b.printer.start({ job: { numRef: '1' }, model: { file: '/tmp/x.3mf' } });
+  assert.equal((await b.printer.status()).state, 'running');
+  b.push({ gcode_state: 'FINISH' });
+  assert.equal((await b.printer.status()).state, 'finished');
+  b.push({ gcode_state: 'FAILED', print_error: 83902465 });
+  assert.match((await b.printer.status()).reason, /83902465/);
+  b.push({ gcode_state: 'WEIRD' });
+  await assert.rejects(b.printer.status(), /inesperado/);
+});
+
+test('Bambu LAN: sin IP/serie/código no arranca', () => {
+  assert.throws(() => new BambuLanPrinter({ ip: '1.1.1.1' }), /faltan/);
+});

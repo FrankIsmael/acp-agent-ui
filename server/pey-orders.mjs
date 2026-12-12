@@ -185,7 +185,7 @@ export function peyRouter({
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
     const { pieza, iniciales, ghostyRef } = parsed.value;
     const orderId = randomUUID();
-    const numRef = newNumRef((ref) => db().pendingNumRef(ref));
+    const numRef = newNumRef((ref) => db().numRefTaken(ref));
     const amountCents = prices[pieza];
     // Se guarda antes de pedir el QR para que el numRef quede apartado.
     db().insertOrder({ orderId, numRef, amountCents, pieza, iniciales, ghostyRef });
@@ -292,8 +292,10 @@ export function peyRouter({
       );
     }
     if (first) {
+      log.log?.(`[pey] pedido ${order.order_id} pagado (folio ${order.num_ref}, transacción ${event.transactionId}); trabajo de impresión en cola`);
       try {
         await notify({ ghostyRef: order.ghosty_ref, text: paidMessage(order) });
+        log.log?.(`[pey] aviso «Pago confirmado» enviado en Ghosty para el pedido ${order.order_id}`);
       } catch (error) {
         log.error(`[pey] pedido ${order.order_id} pagado, pero no se avisó en Ghosty: ${error.message}`);
       }
