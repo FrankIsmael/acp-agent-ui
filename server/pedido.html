@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pide tu pieza · Ghosty</title>
+<link rel="icon" href="/favicon.png">
+<style>
+  :root { --ink: #1d1b19; --muted: #6b655e; --line: #e4ddd3; --bg: #f7f3ec; --card: #fffdf9; --accent: #1f6f5c; --ok: #1f6f5c; --err: #a1362b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 26rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 .35rem; letter-spacing: -.01em; }
+  .lead { color: var(--muted); margin: 0 0 1.75rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.25rem; }
+  fieldset { border: 0; margin: 0 0 1.25rem; padding: 0; }
+  legend, label.lbl { display: block; font-weight: 600; margin-bottom: .5rem; }
+  .piezas { display: grid; gap: .5rem; }
+  .pieza { display: flex; align-items: center; gap: .65rem; border: 1px solid var(--line); border-radius: 10px; padding: .8rem .9rem; cursor: pointer; min-height: 48px; }
+  .pieza:has(input:checked) { border-color: var(--accent); background: #eef6f2; }
+  .pieza input { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; margin: 0; }
+  input[type=text] { width: 100%; font: inherit; font-size: 1.4rem; letter-spacing: .3em; text-transform: uppercase; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #9fcbbd; outline-offset: 2px; }
+  .hint { color: var(--muted); font-size: .875rem; margin: .4rem 0 0; }
+  button { width: 100%; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; padding: .9rem 1rem; min-height: 48px; cursor: pointer; }
+  button[disabled] { opacity: .6; cursor: progress; }
+  .error { color: var(--err); margin: .75rem 0 0; min-height: 1.5em; }
+  .pago { text-align: center; }
+  .pago img { width: 100%; max-width: 260px; aspect-ratio: 1; image-rendering: pixelated; display: block; margin: .25rem auto 1rem; }
+  .datos { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; text-align: left; margin: 0 auto 1rem; max-width: 260px; }
+  .datos dt { color: var(--muted); }
+  .datos dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .espera { color: var(--muted); font-size: .9rem; }
+  .listo { font-size: 1.25rem; font-weight: 700; color: var(--ok); margin: .5rem 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pide tu pieza</h1>
+  <p class="lead">Elige tu pieza y tus iniciales, paga con CoDi desde la app de tu banco y la imprimimos.</p>
+
+  <form id="pedido" class="card" novalidate>
+    <fieldset>
+      <legend>Pieza</legend>
+      <div class="piezas">
+        <label class="pieza"><input type="radio" name="pieza" value="llavero" checked> Llavero</label>
+        <label class="pieza"><input type="radio" name="pieza" value="placa"> Placa</label>
+        <label class="pieza"><input type="radio" name="pieza" value="portatarjetas"> Portatarjetas</label>
+      </div>
+    </fieldset>
+    <label class="lbl" for="iniciales">Iniciales</label>
+    <input id="iniciales" name="iniciales" type="text" inputmode="text" autocomplete="off" maxlength="3" pattern="[A-Za-z]{1,3}" required aria-describedby="iniciales-hint">
+    <p class="hint" id="iniciales-hint">De 1 a 3 letras, sin acentos.</p>
+    <p class="error" id="error" role="alert"></p>
+    <button type="submit" id="enviar">Pedir y pagar</button>
+  </form>
+
+  <section id="pago" class="card pago" hidden aria-live="polite">
+    <div id="por-pagar">
+      <img id="qr" alt="Código QR de CoDi para pagar el pedido">
+      <dl class="datos">
+        <dt>Monto</dt><dd id="monto"></dd>
+        <dt>Referencia</dt><dd id="numref"></dd>
+      </dl>
+      <p class="espera">Escanea el QR con la app de tu banco. Esta página se actualiza sola cuando llegue el pago.</p>
+    </div>
+    <p class="listo" id="listo" hidden></p>
+  </section>
+</main>
+<script>
+  const form = document.getElementById('pedido');
+  const error = document.getElementById('error');
+  const enviar = document.getElementById('enviar');
+  const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    const pieza = form.pieza.value;
+    const iniciales = form.iniciales.value.trim().toUpperCase();
+    if (!/^[A-Z]{1,3}$/.test(iniciales)) {
+      error.textContent = 'Escribe de 1 a 3 letras.';
+      form.iniciales.focus();
+      return;
+    }
+    enviar.disabled = true;
+    try {
+      const res = await fetch('/api/pedidos/web', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pieza, iniciales }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        error.textContent = res.status === 429 ? 'Hiciste muchos pedidos seguidos; intenta en unos minutos.'
+          : res.status === 400 ? 'Revisa la pieza y las iniciales.'
+          : 'No pudimos generar el cobro. Intenta de nuevo en un momento.';
+        return;
+      }
+      mostrarPago(data, pieza, iniciales);
+    } catch {
+      error.textContent = 'Sin conexión. Intenta de nuevo.';
+    } finally {
+      enviar.disabled = false;
+    }
+  });
+
+  function mostrarPago(data, pieza, iniciales) {
+    const qr = document.getElementById('qr');
+    if (data.qrImage) qr.src = data.qrImage; else qr.hidden = true;
+    document.getElementById('monto').textContent = pesos.format(data.amount);
+    document.getElementById('numref').textContent = data.numRef;
+    form.hidden = true;
+    document.getElementById('pago').hidden = false;
+    esperarPago(data.orderId, pieza, iniciales);
+  }
+
+  function esperarPago(orderId, pieza, iniciales) {
+    const revisar = async () => {
+      try {
+        const res = await fetch(`/api/pedidos/${encodeURIComponent(orderId)}/estado`, { cache: 'no-store' });
+        const data = res.ok ? await res.json() : null;
+        if (data && data.status === 'paid') {
+          document.getElementById('por-pagar').hidden = true;
+          const listo = document.getElementById('listo');
+          listo.textContent = `Pago confirmado, imprimiendo tu ${pieza} ${iniciales}`;
+          listo.hidden = false;
+          return;
+        }
+      } catch {}
+      setTimeout(revisar, 3000);
+    };
+    setTimeout(revisar, 3000);
+  }
+</script>
+</body>
+</html>
