@@ -4,77 +4,79 @@
 
 El hackatón evalúa el trabajo del Periodo de Construcción. Este documento separa lo que ya existía antes del hackatón de lo que se hizo durante él, y declara las herramientas, servicios y dependencias usados, según la sección 9 de las reglas (hackatonmexico.com/reglas).
 
-**Fecha de corte:** commit `d5b8677d2aad03988d07c14507f808b7cdb2df12` (2026-12-10 20:08 UTC, «chore: preparar el repo para ghosty-dev»). Todo lo posterior a ese commit se considera trabajo del hackatón. Equipo: Prototipa Lab. Proyecto: «Paga y se imprime».
+**Fecha de corte (inclusivo):** commit `d5b8677d2aad03988d07c14507f808b7cdb2df12` (2026-12-10 20:08 UTC, «chore: preparar el repo para ghosty-dev (puerta de evidencia)»). Todo commit de `main` desde ese commit, inclusive, es trabajo del Periodo; todo lo anterior es previo. Equipo: Prototipa Lab. Proyecto: «Paga y se imprime».
 
 ## Trabajo previo (antes del corte)
 
-Existía antes del corte:
+Existía antes del corte (último commit previo: `d5f399a`, 2026-11-26):
 
-- La aplicación web del agente: chat, conexión ACP por WebSocket, tarjetas de herramientas y pensamiento, selector de modelo, historial de conversaciones y vista principal.
-- Skills, artifacts, permisos y extensiones de la vista principal.
+- La aplicación web del agente: chat, conexión ACP por WebSocket, tarjetas de herramientas y pensamiento, selector de modelo, historial de conversaciones y vista principal (`app/`, `server.js`, `scripts/`).
+- Skills (`.agents/skills`), artifacts, permisos y extensiones de la vista principal.
 - Interfaz derivada de goose Desktop (Apache-2.0). Ver `NOTICE`: `app/theme/theme-tokens.ts`, `app/app.css` y `app/components/ui/`.
-- Material de los talleres de Sistemas Agénticos (`docs/spec1` a `spec6`, `ESTADO.md`, `legacy/`). Su origen y licencia: **por confirmar**.
+- Material del taller **Sistemas Agénticos** (fixtergeek): `docs/spec1` a `spec6`, `ESTADO.md` y `legacy/`.
+- Despliegue en Oracle (`deploy/oracle/`, `docs/oracle-deployment.md`).
 
-Lo que no aparece en la lista de abajo se asume previo, pero **no verifiqué archivo por archivo** qué existía antes del corte.
+**Origen de la base.** La app previa parte del repositorio `blissito/acp-agent-ui` (taller Sistemas Agénticos, de blissito/Fixter), que el README indica como punto de partida. **Declarado por el equipo:** tiene permiso del autor de esa base para usarla y presentarla. Ese repositorio no incluye archivo `LICENSE` en su raíz, por lo que el permiso es el del autor y no el de una licencia publicada.
 
 ## Trabajo del Periodo de Construcción
 
-Commits posteriores al corte (según el historial de `main`):
+Todo lo que entra a `main` desde el corte (historial de `main`, commits del 10 al 13 de diciembre de 2026):
 
-- **Cobro CoDi con Pey (issue #2, PR #5):** `POST /api/pedidos` con token, `numRef` de 7 dígitos, QR de Pey, webhook firmado en `/webhooks/pey` y `/api/pey/webhook`, confirmación con `GET /transaction/:id`, base de datos `node:sqlite` (`server/pey-db.mjs`, `server/pey-orders.mjs`).
-- **Impresión en Bambu Lab P2S:** cola `print_jobs`, rutas del agente de impresión, agente Node (`print-agent/`) con adaptador LAN y simulador (`PRINT_SIMULATOR=on`).
-- **Pedido y pago por la web** (`/pedido`, respaldo si WhatsApp no está disponible).
-- **Herramientas MCP de pedidos** para que el agente de WhatsApp pida, cotice y cobre (`server/pedidos-mcp.mjs`).
-- **Avisos de pago e impresión** al chat de WhatsApp del cliente (WABA, vía Ghosty).
-- **QR de Pey con expiración de 24 h.**
-- **Logs de verificación** y pruebas de los flujos anteriores.
-- **Por confirmar:** el commit `f87d084` («el dueño administra las extensiones en la demo pública») toca funciones de la app previa. Confirmar si es trabajo nuevo o una adaptación de algo existente.
-- Preparación del repo para la puerta de evidencia (`ghosty-dev`, `.github/`, `AGENTS.md`), que es el propio commit de corte.
+- **Preparación del repo para la puerta de evidencia** (`ghosty-dev`, `.github/`, `AGENTS.md`): el propio commit de corte y el PR #4 (issue #3).
+- **Cobro CoDi con Pey (issue #2, PR #5):** `POST /api/pedidos` con token, `numRef` de 7 dígitos, QR de Pey, webhook firmado e idempotente en `/webhooks/pey` y `/api/pey/webhook`, confirmación con `GET /transaction/:id`, base `node:sqlite` (`server/pey-db.mjs`, `server/pey-orders.mjs`), precios de demo de $20 y pruebas de fallos 5xx y reintentos.
+- **Impresión en la P2S (PR #5 y #17):** cola `print_jobs` (`server/print-jobs.mjs`), rutas del agente de impresión, agente Node (`print-agent/`) con adaptador LAN de Bambu y simulador. Hay dos simuladores distintos: el del servidor (`PRINT_SIMULATOR=on`, `server/print-sim.mjs`; opt-in, PR #18) y el del agente de impresión (`PRINTER=sim`, valor por defecto en `print-agent/src/index.mjs`).
+- **Logs de verificación** de pago confirmado, aviso enviado y estados del trabajo de impresión.
+- **Pedido y pago por la web** (`/pedido`, respaldo si WhatsApp no está disponible; PR #16).
+- **Avisos de pago e impresión** al chat de WhatsApp del cliente (issue #22, PR #25; `server/ghosty-board.mjs`). El envío por WhatsApp Business solo aplica con `GHOSTY_NOTIFY_MODE=board-reply`; por defecto se usa un turno de partner de la API de Ghosty.
+- **Herramientas MCP de pedidos** para que el agente de WhatsApp pida, cotice y cobre (`server/pedidos-mcp.mjs`, PR #20, hechas a mano, sin SDK de MCP).
+- **QR de Pey con expiración de 24 h** (#27).
+- **Evitar segundo pago:** ocultar el QR de un pedido pagado y no reenviarlo (#28, PR #29).
+- **Extensiones en la demo pública (`f87d084`, #13):** **declarado por el equipo** que cuenta dentro del Periodo; su propósito es agregar el MCP que usará Ghosty. Modifica archivos de la app previa (`app/.server/demo-middleware.ts`, `app/routes/api.extensions.ts`, `app/routes/extensions.tsx`).
+
+### Estado de las pruebas de impresión
+
+La integración con la impresora Bambu Lab P2S se probó con simulador y con clientes MQTT/FTP falsos (`docs/impresion-p2s.md`). **Declarado por el equipo:** la P2S real ya imprimió en otro contexto, pero el flujo completo de este proyecto (app + WhatsApp + impresora) **no está probado de punta a punta con la impresora real**. La prueba integral está prevista para el 13 de diciembre de 2026; este documento no afirma su resultado.
 
 ## Herramientas de IA
 
-- **Claude / Claude Code** se usó para escribir código, pruebas y documentación, y para redactar issues y PRs. Algunos commits llevan `Co-authored-by` de Claude. **Modelos concretos usados: por confirmar.**
-- **Agentes de Ghosty** (plataforma de Ghosty Studio) crearon commits, issues y PRs con la cuenta `ghosty-studio[bot]`.
-- **En producción**, el agente de WhatsApp opera con IA para atender pedidos. Un humano define las reglas, revisa los cambios y decide qué se mergea.
+- **Claude / Claude Code** se usó para escribir código, pruebas y documentación, y para redactar issues y PRs. Los commits declaran, con `Co-Authored-By`, **Claude Opus 5.5** (commit de corte) y **Claude Sonnet 5.5** (`f87d084`). Esos trailers solo prueban lo que cada commit declara; no afirmamos más modelos que esos.
+- **Agentes de Ghosty** (plataforma de Ghosty Studio) crearon commits, issues y PRs con la cuenta `ghosty-studio[bot]`; algunos commits tienen autor `claude`.
+- **En producción**, el agente de WhatsApp opera con IA para atender pedidos. Un humano define las reglas y revisa los cambios.
 
-## Servicios de terceros
+## Servicios y herramientas de terceros
 
-- **Pey (CoDi):** cobro por QR y confirmación de pagos por webhook. Pey es el procesador de pagos. Requiere cuenta y llaves propias. Pey devuelve el QR como imagen en base64 (`generateImage: true`) y, si no la trae, se dibuja desde `qrString` con `qrcode`.
-- **Bambu Lab P2S:** impresora 3D que usa el agente de impresión por red local (LAN) y MQTT/FTP. **No es una integración oficial de Bambu Lab ni la pieza impresa es un producto oficial de la marca.** Bambu Lab es una marca de terceros.
-- **WhatsApp Business (WABA) vía Ghosty:** canal de mensajes con los clientes. No somos una integración oficial de WhatsApp Business.
+- **Pey (CoDi):** cobro por QR y confirmación de pagos por webhook. Pey y CoDi son de terceros; este proyecto no tiene afiliación con ellos. Requiere cuenta y llaves propias del equipo. Pey devuelve el QR como imagen en base64 (`generateImage: true`) y, si no la trae, se dibuja desde `qrString` con `qrcode`.
+- **Bambu Lab P2S:** impresora 3D que usa el agente de impresión por red local (LAN) con MQTT/FTP, según el protocolo LAN publicado por la comunidad. **No es una integración oficial de Bambu Lab ni la pieza impresa es un producto oficial de la marca.** Bambu Lab es una marca de terceros.
+- **Herramientas externas del flujo de impresión:** `ffmpeg` (foto y timelapse; lo invoca `print-agent/src/bambu-lan.mjs`), OpenSCAD (modelo `print-agent/models/llavero.scad`) y Bambu Studio CLI (laminado, descrito como siguiente paso en `docs/impresion-p2s.md`).
+- **WhatsApp Business (WABA) vía la API de Ghosty** (`/api/v2/partner/turns`, OAuth2, `/board/.../reply`): canal de mensajes con los clientes. No somos una integración oficial de WhatsApp Business.
+- **`ghosty-dev`** (`gate.mjs`, `evidence.mjs`, skill y agente revisor en `.github/` y `.agents/`): herramientas de flujo de desarrollo de Ghosty, generadas por `ghosty-dev init` en el commit de corte.
 - **EasyBits (Ghosty Lite / microVM):** hospedaje del agente y del sandbox. Ver `README.md`.
-- **Despliegue en Oracle** (`deploy/oracle/`, `docs/oracle-deployment.md`): **por confirmar** si es previo o del hackatón.
 
 ## Dependencias de código abierto
 
 Dependencias que usa el flujo «Paga y se imprime» (servidor de pedidos y agente de impresión):
 
-| Paquete | Uso | Licencia |
-|---|---|---|
-| `express` | Servidor HTTP y rutas de pedidos, `/pedido` y webhook de Pey | verificar |
-| `qrcode` | Dibuja el QR desde `qrString` cuando Pey no devuelve la imagen (`server/pey-orders.mjs`) | verificar |
-| `mqtt` (`print-agent`) | Comunicación con la P2S | verificar |
-| `basic-ftp` (`print-agent`) | Envío de archivos a la P2S | verificar |
-| `node:sqlite` (Node, sin paquete adicional) | Base de datos de pedidos | Incluida en Node.js |
+| Paquete | Uso | Origen | Licencia |
+|---|---|---|---|
+| `express` | Servidor HTTP y rutas de pedidos, `/pedido` y webhook de Pey | previa, reutilizada | MIT (v. más reciente) |
+| `qrcode` | Respaldo: dibuja el QR desde `qrString` cuando Pey no devuelve la imagen (`server/pey-orders.mjs`) | previa, reutilizada | MIT (v. más reciente) |
+| `mqtt` (`print-agent`) | Comunicación con la P2S | nueva en el Periodo | MIT (v. más reciente) |
+| `basic-ftp` (`print-agent`) | Envío de archivos a la P2S | nueva en el Periodo | MIT (v. más reciente) |
+| `node:sqlite` (Node, sin paquete adicional) | Base de datos de pedidos | nueva en el Periodo | Incluida en Node.js |
 
-Interfaz derivada de goose (`NOTICE`): Apache-2.0, según `NOTICE`.
+Las licencias MIT se consultaron en el registro npm para la versión más reciente de cada paquete, no para la versión instalada ni para las dependencias transitivas.
 
-Dependencias de la app previa que siguen en `package.json` pero no usa el flujo Paga y se imprime: `@whiskeysockets/baileys`, `@slack/bolt`, `@easybits.cloud/sdk`, `@agentclientprotocol/sdk`, `react`, `react-dom`, `react-router`, `@react-router/*`, `compression`, `morgan`, `streamdown`, `motion`, `lucide-react`, `zod`, `ws`, `tailwindcss`, `vite` y `typescript`. Su licencia no se ha verificado; no son parte del trabajo evaluado.
+`compression`, `morgan` y `@react-router/express` los carga `server.js` para todas las rutas, incluidas las del flujo; son de la app previa y se despliegan en el mismo proceso.
 
-Las versiones exactas están en `package.json` y `print-agent/package.json` (este último solo declara `mqtt` y `basic-ftp`).
+Dependencias de la app previa que siguen en `package.json` y no importa el flujo «Paga y se imprime», aunque viajan en el mismo build: `@whiskeysockets/baileys` (MIT, v. más reciente), `@slack/bolt` (MIT, v. más reciente; el canal de Slack solo arranca con `SLACK_BOT_TOKEN`), `@easybits.cloud/sdk`, `@agentclientprotocol/sdk`, `react`, `react-dom`, `react-router`, `streamdown`, `motion`, `lucide-react`, `zod`, `ws`, `tailwindcss`, `vite`, `typescript`, y las demás de `package.json` (`@radix-ui/*`, `class-variance-authority`, `clsx`, `isbot`, `tailwind-merge`, `@hapi/boom`, `@types/*`, entre otras). Se declaran, pero no se presentan como trabajo del Periodo.
+
+`package.json` declara rangos de versión (`^`); el único `package-lock.json` es el de la raíz y `print-agent/` no tiene lockfile.
+
+Interfaz derivada de goose Desktop (`NOTICE`): Apache-2.0.
 
 ## Derechos de uso y licencias
 
-- **El repositorio no tiene archivo `LICENSE`.** Queda **pendiente del equipo** definir la licencia del proyecto. Este documento no asigna ninguna.
-- El uso de goose y del material de los talleres debe confirmarse con sus licencias originales (ver `NOTICE`).
-- Pey, WhatsApp Business y EasyBits requieren cuentas y acuerdos de uso propios del equipo. Confirmar que estén vigentes y que el uso sea permitido para el hackatón.
-
-## Pendientes por confirmar
-
-1. Licencia del proyecto (no existe `LICENSE`).
-2. Origen y licencia del material de Sistemas Agénticos (`docs/spec*`, `legacy/`).
-3. Licencias reales de las dependencias marcadas «verificar».
-4. Modelos concretos de IA usados para desarrollar.
-5. Si `deploy/oracle/` y `docs/oracle-deployment.md` son previos o del hackatón.
-6. Si el commit `f87d084` (extensiones en la demo pública) es trabajo nuevo o adaptación de algo previo.
-7. Confirmar que las cuentas de Pey, WABA y EasyBits sean del equipo y estén vigentes para el hackatón.
+- La base de la app (taller Sistemas Agénticos) se usa con permiso de su autor, declarado por el equipo (ver «Trabajo previo»).
+- La interfaz derivada de goose se usa bajo Apache-2.0 (ver `NOTICE`).
+- Pey, WhatsApp Business y EasyBits se usan con cuentas y acuerdos propios del equipo.
+- Nota del equipo: el repo aún no incluye `LICENSE`; este documento no asigna ninguna.
