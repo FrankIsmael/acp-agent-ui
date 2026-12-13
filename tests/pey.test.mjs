@@ -508,3 +508,34 @@ test('si el aviso en segundo plano falla, el pedido queda pagado y el error va a
     await t.close();
   }
 });
+
+test('dos pedidos del mismo ghostyRef: orderId, numRef y codi_qr_id propios; pagar otra vez el QR 1 no paga el 2', async () => {
+  const t = await setup();
+  try {
+    const ref = 'wa:5215550001111';
+    const p1 = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: ref })).json();
+    assert.equal((await t.webhook(paidEvent(p1), { id: 'msg_p1' })).status, 200);
+    const p2 = await (await t.order({ pieza: 'llavero', iniciales: 'AB', ghostyRef: ref })).json();
+    const web1 = await (await t.webOrder({ pieza: 'placa', iniciales: 'CD' })).json();
+    const web2 = await (await t.webOrder({ pieza: 'placa', iniciales: 'CD' })).json();
+    const rows = [p1, p2, web1, web2].map((o) => t.db.order(o.orderId));
+    assert.equal(new Set(rows.map((r) => r.order_id)).size, 4);
+    assert.equal(new Set(rows.map((r) => r.num_ref)).size, 4);
+    assert.equal(new Set(rows.map((r) => r.codi_qr_id)).size, 4);
+    assert.ok(rows.every((r) => r.codi_qr_id));
+    assert.equal(t.calls.createQr.length, 4);
+    // El cliente vuelve a pagar el QR del pedido 1 (ya pagado): el pedido 2 sigue pendiente.
+    const again = await t.webhook(paidEvent(p1, { transactionId: '01TXN0000000000000000000002' }), { id: 'msg_p1b' });
+    assert.deepEqual(await again.json(), { ok: true, pagado: true, duplicado: true });
+    assert.equal(t.db.order(p1.orderId).status, 'paid');
+    assert.equal(t.db.order(p1.orderId).transaction_id, '01TXN0000000000000000000001');
+    assert.equal(t.db.order(p2.orderId).status, 'pending');
+    assert.equal((await (await t.estado(p2.orderId)).json()).status, 'pending');
+    // Sólo con el pago a su propio QR se paga el pedido 2.
+    const pay2 = await t.webhook(paidEvent(p2, { codiQrId: t.db.order(p2.orderId).codi_qr_id, transactionId: '01TXN0000000000000000000003' }), { id: 'msg_p2' });
+    assert.deepEqual(await pay2.json(), { ok: true, pagado: true, duplicado: false });
+    assert.equal(t.db.order(p2.orderId).status, 'paid');
+  } finally {
+    await t.close();
+  }
+});
