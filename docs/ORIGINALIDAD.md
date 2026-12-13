@@ -76,7 +76,7 @@ Interfaz derivada de goose Desktop (`NOTICE`): Apache-2.0.
 
 ## Derechos de uso y licencias
 
-- La base de la app (taller Sistemas Agénticos) se usa con permiso de su autor, declarado por el equipo (ver «Trabajo previo»).
+- **Licencia del repo:** este repositorio se publica bajo licencia MIT (ver [`LICENSE`](../LICENSE)).
+- La base de la app (taller Sistemas Agénticos, `blissito/acp-agent-ui`) no incluye `LICENSE`; el autor autorizó al equipo a usarla libremente. **Declarado por el equipo** (permiso verbal).
 - La interfaz derivada de goose se usa bajo Apache-2.0 (ver `NOTICE`).
 - Pey, WhatsApp Business y EasyBits se usan con cuentas y acuerdos propios del equipo.
-- Nota del equipo: el repo aún no incluye `LICENSE`; este documento no asigna ninguna.
