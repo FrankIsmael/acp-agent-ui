@@ -317,12 +317,13 @@ export function peyRouter({
   });
 
   // PNG del QR de un pedido pendiente, por liga pública (qrUrl de crear_pedido): WhatsApp no
-  // recibe la imagen incrustada del MCP, pero sí una foto por URL. Ya pagado no se sirve (410).
+  // recibe la imagen incrustada del MCP, pero sí una foto por URL. Ya pagado o vencido (24 h) no se sirve (410).
   router.get('/api/pedidos/:orderId/qr.png', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const order = db().order(req.params.orderId);
     if (!order?.qr_string) return res.status(404).json({ error: 'QR no encontrado' });
     if (order.status !== 'pending') return res.status(410).json({ error: 'el pedido ya no está pendiente' });
+    if (nowMs() - order.created_at > QR_EXPIRATION_S * 1000) return res.status(410).json({ error: 'el QR ya venció' });
     let png;
     try {
       const match = String(await renderQr(order.qr_string)).match(/^data:image\/png;base64,(.+)$/);

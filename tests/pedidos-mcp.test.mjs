@@ -184,7 +184,7 @@ test('crear_pedido sin PUBLIC_URL: no incluye qrUrl', async () => {
   }
 });
 
-test('GET /api/pedidos/:orderId/qr.png: 200 PNG si está pendiente, 404 si no existe o no tiene QR, 410 ya pagado', async () => {
+test('GET /api/pedidos/:orderId/qr.png: 200 PNG si está pendiente, 404 si no existe o no tiene QR, 410 vencido o ya pagado', async () => {
   const t = await setup({ publicUrl: 'https://robbie.example.com' });
   try {
     const { orderId, numRef, qrUrl } = (await t.call('crear_pedido', { pieza: 'placa', iniciales: 'FM', ghostyRef: 'wa:1' })).structuredContent;
@@ -201,6 +201,11 @@ test('GET /api/pedidos/:orderId/qr.png: 200 PNG si está pendiente, 404 si no ex
     assert.equal(nada.headers.get('cache-control'), 'no-store');
     t.db.insertOrder({ orderId: 'sin-qr', numRef: '1234567', amountCents: 2000, pieza: 'llavero', iniciales: 'A', ghostyRef: 'wa:9' });
     assert.equal((await fetch(`${t.base}/api/pedidos/sin-qr/qr.png`)).status, 404);
+
+    // Pendiente pero con el QR vencido (más de 24 h): 410.
+    const vencido = (await t.call('crear_pedido', { pieza: 'llavero', iniciales: 'V', ghostyRef: 'wa:2' })).structuredContent;
+    t.db.db.prepare('UPDATE pey_orders SET created_at = ? WHERE order_id = ?').run(Date.now() - 24 * 3600 * 1000 - 1000, vencido.orderId);
+    assert.equal((await fetch(`${t.base}/api/pedidos/${vencido.orderId}/qr.png`)).status, 410);
 
     assert.equal((await t.webhook({ type: 'codi.qr.payment_received', amount: 20, codiQrId: 'qr1', numRef, transactionId: 'TXN1' })).status, 200);
     assert.equal(t.db.order(orderId).status, 'paid');
