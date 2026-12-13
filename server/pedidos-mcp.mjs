@@ -26,7 +26,7 @@ export const TOOLS = [
   },
   {
     name: 'crear_pedido',
-    description: 'Crea el pedido y su cobro CoDi con Pey. Devuelve orderId, numRef (referencia de 7 dígitos), el monto y el QR para que el cliente pague desde la app de su banco. Llámala sólo cuando el cliente ya confirmó pieza e iniciales. El pedido queda «pending» hasta que Pey confirme el pago.',
+    description: 'Crea el pedido y su cobro CoDi con Pey. Devuelve orderId, numRef (referencia de 7 dígitos), el monto y el QR para que el cliente pague desde la app de su banco: como imagen y, si el servidor tiene PUBLIC_URL, como qrUrl (liga https al PNG del QR; en WhatsApp mándala como foto, porque la imagen incrustada no le llega al cliente). Llámala sólo cuando el cliente ya confirmó pieza e iniciales. El pedido queda «pending» hasta que Pey confirme el pago.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -60,7 +60,7 @@ export function orderEstado(db, numRef) {
 }
 
 /** Las cuatro herramientas; `db` es la función que da la base (como en peyRouter). */
-export function pedidosTools({ db, pey, log = console, prices, renderQr }) {
+export function pedidosTools({ db, pey, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL }) {
   const orders = orderService({ db, pey, log, ...(prices ? { prices } : {}), ...(renderQr ? { renderQr } : {}) });
   // Misma validación que /api/pedidos; cotizar no lleva ghostyRef, así que se pone uno de relleno.
   const check = ({ pieza, iniciales }, ghostyRef = 'cotizacion') => validateOrder({ pieza, iniciales, ghostyRef });
@@ -84,8 +84,11 @@ export function pedidosTools({ db, pey, log = console, prices, renderQr }) {
       const { status, body } = await orders.create(parsed.value);
       if (status !== 201) return fail(`No se pudo crear el cobro: ${body.error}`);
       const image = body.qrImage?.match(/^data:(image\/\w+);base64,(.+)$/);
+      const data = { orderId: body.orderId, numRef: body.numRef, monto: body.amount, moneda: 'MXN', qrString: body.qrString, expiraEnSegundos: body.expiresIn };
+      // Liga pública al PNG (GET /api/pedidos/:orderId/qr.png): sólo con PUBLIC_URL, sin inventar dominio.
+      if (publicUrl && body.qrString) data.qrUrl = `${publicUrl.replace(/\/+$/, '')}/api/pedidos/${encodeURIComponent(body.orderId)}/qr.png`;
       return ok(
-        { orderId: body.orderId, numRef: body.numRef, monto: body.amount, moneda: 'MXN', qrString: body.qrString, expiraEnSegundos: body.expiresIn },
+        data,
         image ? [{ type: 'image', mimeType: image[1], data: image[2] }] : [],
       );
     },
@@ -100,10 +103,10 @@ export function pedidosTools({ db, pey, log = console, prices, renderQr }) {
 }
 
 /** Router de POST /mcp protegido con MCP_TOKEN (Authorization: Bearer). */
-export function pedidosMcpRouter({ db, pey, token = process.env.MCP_TOKEN, log = console, prices, renderQr }) {
+export function pedidosMcpRouter({ db, pey, token = process.env.MCP_TOKEN, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL }) {
   const router = express.Router();
   let tools;
-  const getTools = () => (tools ??= pedidosTools({ db, pey, log, prices, renderQr }));
+  const getTools = () => (tools ??= pedidosTools({ db, pey, log, prices, renderQr, publicUrl }));
 
   async function handle(message) {
     const { id, method, params } = message ?? {};

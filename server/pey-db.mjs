@@ -19,6 +19,7 @@ export class PeyDb {
         order_id TEXT PRIMARY KEY,
         num_ref TEXT NOT NULL,
         codi_qr_id TEXT,
+        qr_string TEXT,
         amount_cents INTEGER NOT NULL,
         pieza TEXT NOT NULL,
         iniciales TEXT NOT NULL,
@@ -64,6 +65,9 @@ export class PeyDb {
         updated_at INTEGER NOT NULL
       );
     `);
+    // Bases creadas antes de qr_string (#34): se agrega la columna una sola vez.
+    const hasQrString = this.db.prepare("SELECT 1 FROM pragma_table_info('pey_orders') WHERE name = 'qr_string'").get();
+    if (!hasQrString) this.db.exec('ALTER TABLE pey_orders ADD COLUMN qr_string TEXT');
   }
 
   /** ¿Algún pedido o trabajo usó ya este numRef? El folio de un trabajo no se puede repetir. */
@@ -92,6 +96,11 @@ export class PeyDb {
 
   setCodiQrId(orderId, codiQrId) {
     this.db.prepare('UPDATE pey_orders SET codi_qr_id = ? WHERE order_id = ?').run(codiQrId, orderId);
+  }
+
+  /** El texto del QR de CoDi, para volver a dibujarlo en GET /api/pedidos/:orderId/qr.png. */
+  setQrString(orderId, qrString) {
+    this.db.prepare('UPDATE pey_orders SET qr_string = ? WHERE order_id = ?').run(qrString, orderId);
   }
 
   deleteOrder(orderId) {

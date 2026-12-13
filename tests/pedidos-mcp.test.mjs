@@ -11,7 +11,7 @@ const QR_PNG = Buffer.from('png-falso').toString('base64');
 const quiet = { log() {}, warn() {}, error() {} };
 
 // Servidor real con el router MCP y el de Pey (para el webhook), Pey y Ghosty falsos.
-async function setup({ pey: withPey = true, token = MCP_TOKEN } = {}) {
+async function setup({ pey: withPey = true, token = MCP_TOKEN, publicUrl = '' } = {}) {
   const db = new PeyDb(':memory:');
   const calls = { createQr: [], notify: [] };
   const pey = {
@@ -25,7 +25,7 @@ async function setup({ pey: withPey = true, token = MCP_TOKEN } = {}) {
     },
   };
   const app = express()
-    .use(pedidosMcpRouter({ db: () => db, pey: withPey ? pey : null, token, log: quiet }))
+    .use(pedidosMcpRouter({ db: () => db, pey: withPey ? pey : null, token, log: quiet, publicUrl }))
     .use(peyRouter({ db: () => db, pey, notify: async (m) => calls.notify.push(m), pedidosToken: 'x', webhookSecret: SECRET, log: quiet }));
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -150,6 +150,63 @@ test('crear_pedido: orden con orderId, numRef y QR de CoDi; pendiente y sin trab
     assert.equal(row.iniciales, 'GH');
     assert.equal(row.ghosty_ref, 'wa:5215512345678');
     assert.equal(t.db.job(data.orderId), undefined);
+  } finally {
+    await t.close();
+  }
+});
+
+test('crear_pedido con PUBLIC_URL: qrUrl público al PNG del QR y la imagen incrustada sigue en content[1]', async () => {
+  const t = await setup({ publicUrl: 'https://robbie.example.com/' });
+  try {
+    const result = await t.call('crear_pedido', { pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:5215512345678' });
+    const data = result.structuredContent;
+    assert.equal(data.qrUrl, `https://robbie.example.com/api/pedidos/${data.orderId}/qr.png`);
+    assert.equal(JSON.parse(result.content[0].text).qrUrl, data.qrUrl);
+    assert.deepEqual(result.content[1], { type: 'image', mimeType: 'image/png', data: QR_PNG });
+    assert.equal(t.db.order(data.orderId).qr_string, '{"TYP":20}');
+    const tool = (await t.rpc('tools/list')).result.tools.find((x) => x.name === 'crear_pedido');
+    assert.match(tool.description, /qrUrl/);
+  } finally {
+    await t.close();
+  }
+});
+
+test('crear_pedido sin PUBLIC_URL: no incluye qrUrl', async () => {
+  const t = await setup({ publicUrl: '' });
+  try {
+    const result = await t.call('crear_pedido', { pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' });
+    assert.equal(result.isError, undefined);
+    assert.equal('qrUrl' in result.structuredContent, false);
+    assert.equal('qrUrl' in JSON.parse(result.content[0].text), false);
+    assert.equal(result.content[1].type, 'image');
+  } finally {
+    await t.close();
+  }
+});
+
+test('GET /api/pedidos/:orderId/qr.png: 200 PNG si está pendiente, 404 si no existe o no tiene QR, 410 ya pagado', async () => {
+  const t = await setup({ publicUrl: 'https://robbie.example.com' });
+  try {
+    const { orderId, numRef, qrUrl } = (await t.call('crear_pedido', { pieza: 'placa', iniciales: 'FM', ghostyRef: 'wa:1' })).structuredContent;
+    const path = new URL(qrUrl).pathname;
+    const png = await fetch(`${t.base}${path}`);
+    assert.equal(png.status, 200);
+    assert.equal(png.headers.get('content-type'), 'image/png');
+    assert.equal(png.headers.get('cache-control'), 'no-store');
+    const bytes = Buffer.from(await png.arrayBuffer());
+    assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const nada = await fetch(`${t.base}/api/pedidos/no-existe/qr.png`);
+    assert.equal(nada.status, 404);
+    assert.equal(nada.headers.get('cache-control'), 'no-store');
+    t.db.insertOrder({ orderId: 'sin-qr', numRef: '1234567', amountCents: 2000, pieza: 'llavero', iniciales: 'A', ghostyRef: 'wa:9' });
+    assert.equal((await fetch(`${t.base}/api/pedidos/sin-qr/qr.png`)).status, 404);
+
+    assert.equal((await t.webhook({ type: 'codi.qr.payment_received', amount: 20, codiQrId: 'qr1', numRef, transactionId: 'TXN1' })).status, 200);
+    assert.equal(t.db.order(orderId).status, 'paid');
+    const pagado = await fetch(`${t.base}${path}`);
+    assert.equal(pagado.status, 410);
+    assert.equal(pagado.headers.get('cache-control'), 'no-store');
   } finally {
     await t.close();
   }
