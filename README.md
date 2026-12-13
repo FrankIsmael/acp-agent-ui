@@ -4,6 +4,8 @@ A web interface for an agent that **does not run on yours**: it lives inside a m
 own disk, and you interact with it through the [Agent Client Protocol](https://agentclientprotocol.com) over
 WebSocket.
 
+> Hackathon entry «Paga y se imprime» (Prototipa Lab): what predates the build period, AI use, third-party services and licenses are declared in [`docs/ORIGINALIDAD.md`](docs/ORIGINALIDAD.md) (in Spanish).
+
 ```text
 [ Browser ]
      │  SSE — events already translated, the browser never speaks ACP
@@ -39,7 +41,7 @@ one document per session in [`docs/`](docs/).
 | 6 | Doing your thing: skills | [`spec6-habilidades.md`](docs/spec6-habilidades.md) | planned |
 
 Day-to-day operational status lives in [`ESTADO.md`](ESTADO.md). An early attempt at the
-interface, as SPA, ended up in [`legacy/`](legacy/).
+interface, as SPA, was removed; it remains in the git history.
 
 ## Running it
 

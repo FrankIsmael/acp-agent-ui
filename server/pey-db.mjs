@@ -19,6 +19,7 @@ export class PeyDb {
         order_id TEXT PRIMARY KEY,
         num_ref TEXT NOT NULL,
         codi_qr_id TEXT,
+        qr_string TEXT,
         amount_cents INTEGER NOT NULL,
         pieza TEXT NOT NULL,
         iniciales TEXT NOT NULL,
@@ -57,7 +58,16 @@ export class PeyDb {
         timelapse_path TEXT
       );
       CREATE INDEX IF NOT EXISTS print_jobs_queue ON print_jobs (estado, claimed_at, created_at);
+      -- Refresh token de OAuth2 de Ghosty (rota en cada uso): vive aquí, nunca en el repo ni en logs.
+      CREATE TABLE IF NOT EXISTS ghosty_oauth (
+        name TEXT PRIMARY KEY,
+        refresh_token TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
     `);
+    // Bases creadas antes de qr_string (#34): se agrega la columna una sola vez.
+    const hasQrString = this.db.prepare("SELECT 1 FROM pragma_table_info('pey_orders') WHERE name = 'qr_string'").get();
+    if (!hasQrString) this.db.exec('ALTER TABLE pey_orders ADD COLUMN qr_string TEXT');
   }
 
   /** ¿Algún pedido o trabajo usó ya este numRef? El folio de un trabajo no se puede repetir. */
@@ -88,12 +98,22 @@ export class PeyDb {
     this.db.prepare('UPDATE pey_orders SET codi_qr_id = ? WHERE order_id = ?').run(codiQrId, orderId);
   }
 
+  /** El texto del QR de CoDi, para volver a dibujarlo en GET /api/pedidos/:orderId/qr.png. */
+  setQrString(orderId, qrString) {
+    this.db.prepare('UPDATE pey_orders SET qr_string = ? WHERE order_id = ?').run(qrString, orderId);
+  }
+
   deleteOrder(orderId) {
     this.db.prepare("DELETE FROM pey_orders WHERE order_id = ? AND status = 'pending'").run(orderId);
   }
 
   order(orderId) {
     return this.db.prepare('SELECT * FROM pey_orders WHERE order_id = ?').get(orderId);
+  }
+
+  /** El pedido de una referencia (el numRef no se repite: ver numRefTaken). */
+  orderByNumRef(numRef) {
+    return this.db.prepare('SELECT * FROM pey_orders WHERE num_ref = ? ORDER BY created_at DESC LIMIT 1').get(numRef);
   }
 
   /** El pedido de un pago: por el QR de Banxico y, si no, por la referencia pendiente. */
@@ -244,6 +264,20 @@ export class PeyDb {
 
   markJobNotified(numRef, now = Date.now()) {
     this.db.prepare('UPDATE print_jobs SET notified_at = ? WHERE num_ref = ?').run(now, numRef);
+  }
+
+  // ── OAuth2 de Ghosty ────────────────────────────────────────────────────────────
+
+  ghostyRefreshToken() {
+    return this.db.prepare("SELECT refresh_token FROM ghosty_oauth WHERE name = 'default'").get()?.refresh_token;
+  }
+
+  saveGhostyRefreshToken(token, now = Date.now()) {
+    this.db
+      .prepare(
+        "INSERT INTO ghosty_oauth (name, refresh_token, updated_at) VALUES ('default', ?, ?) ON CONFLICT (name) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at",
+      )
+      .run(token, now);
   }
 
   close() {

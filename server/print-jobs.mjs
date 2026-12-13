@@ -28,8 +28,8 @@ export function parseAgentTokens(raw) {
     .filter((agent) => agent?.token);
 }
 
-export function readyMessage(job, links = {}) {
-  const lines = [`Tu ${job.pieza} ${job.iniciales} está lista`];
+export function readyMessage(job, links = {}, { simulado = false } = {}) {
+  const lines = [simulado ? `Tu ${job.pieza} ${job.iniciales} está lista (impresión simulada, folio ${job.num_ref})` : `Tu ${job.pieza} ${job.iniciales} está lista`];
   if (links.foto) lines.push(`Foto: ${links.foto}`);
   if (links.timelapse) lines.push(`Timelapse: ${links.timelapse}`);
   return lines.join('\n');
@@ -64,6 +64,8 @@ export function printRouter({
   mediaDir = resolve(process.env.PRINT_MEDIA_DIR || '.data/print-media'),
   publicUrl = process.env.PUBLIC_URL,
   staleMs = Number(process.env.PRINT_STALE_SECONDS || 300) * 1000,
+  // Nombres de agentes que no imprimen de verdad (el simulador interno): su aviso lo dice.
+  simulatedAgents = [],
   log = console,
 }) {
   const router = express.Router();
@@ -83,9 +85,9 @@ export function printRouter({
 
   const mediaLink = (job, kind, path) => (publicUrl && path ? `${publicUrl.replace(/\/$/, '')}/api/print/media/${job.media_token}/${kind}` : undefined);
 
-  const tell = async (job, text) => {
+  const tell = async (job, text, aviso = { tipo: job.estado, folio: job.num_ref, pieza: job.pieza }) => {
     try {
-      await notify({ ghostyRef: job.ghosty_ref, text });
+      await notify({ ghostyRef: job.ghosty_ref, text, aviso });
       db().markJobNotified(job.num_ref);
     } catch (error) {
       // El aviso no cambia el resultado del trabajo.
@@ -93,12 +95,12 @@ export function printRouter({
     }
   };
 
-  /** Devuelve a la cola lo tomado sin imprimir y manda a 'error' lo que dejó de reportar (con aviso). */
+  /** Devuelve a la cola lo tomado sin imprimir y manda a 'error' lo que dejó de reportar (aviso en segundo plano). */
   router.sweep = async () => {
     const failed = db().sweepJobs(staleMs);
     for (const job of failed) {
       log.warn(`[print] trabajo ${job.num_ref} sin reporte del agente: pasa a error`);
-      await tell(job, errorMessage(job));
+      void tell(job, errorMessage(job)); // tell atrapa sus errores; el poll del agente no espera el turno de Ghosty
     }
     return failed;
   };
@@ -116,6 +118,7 @@ export function printRouter({
     await router.sweep();
     const job = db().claimNextJob(req.agent);
     if (!job) return res.status(204).end();
+    log.log?.(`[print] trabajo ${job.num_ref} tomado por el agente ${req.agent}`);
     res.json({ numRef: job.num_ref, pieza: job.pieza, iniciales: job.iniciales });
   });
 
@@ -130,11 +133,14 @@ export function printRouter({
     }
     if (result.final) {
       const { job } = result;
-      await tell(
+      log.log?.(`[print] trabajo ${job.num_ref} ${estado}${motivo ? `: ${motivo}` : ''}`);
+      const links = { foto: mediaLink(job, 'foto', job.foto_path), timelapse: mediaLink(job, 'timelapse', job.timelapse_path) };
+      const simulado = simulatedAgents.includes(req.agent);
+      // En segundo plano: el agente de impresión no espera el turno del agente de Ghosty.
+      void tell(
         job,
-        estado === 'terminado'
-          ? readyMessage(job, { foto: mediaLink(job, 'foto', job.foto_path), timelapse: mediaLink(job, 'timelapse', job.timelapse_path) })
-          : errorMessage(job),
+        estado === 'terminado' ? readyMessage(job, links, { simulado }) : errorMessage(job),
+        { tipo: estado, folio: job.num_ref, pieza: job.pieza, ligas: estado === 'terminado' ? Object.values(links).filter(Boolean) : [], simulado },
       );
     }
     res.json(publicJob(result.job));

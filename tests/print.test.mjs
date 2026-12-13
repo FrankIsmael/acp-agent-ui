@@ -11,13 +11,14 @@ import { SimulatedPrinter } from '../print-agent/src/simulator.mjs';
 import { PeyDb } from '../server/pey-db.mjs';
 import { peyRouter, signWebhook } from '../server/pey-orders.mjs';
 import { parseAgentTokens, printRouter } from '../server/print-jobs.mjs';
+import { SIM_AGENT, simulateOnce, simulatorAgent, simulatorEnabled } from '../server/print-sim.mjs';
 
 const TOKEN = 'token-de-pedidos-123';
 const SECRET = `whsec_${Buffer.from('secreto-de-pey-para-pruebas').toString('base64')}`;
 const AGENT = 'token-agente-mac';
 const quiet = { warn() {}, error() {}, log() {} };
 
-async function setup({ txStatus = 'PAID', notify, staleMs = 300_000, agentTokens = parseAgentTokens(`mac:${AGENT},mini:token-agente-mini`), publicUrl = 'https://tienda.example' } = {}) {
+async function setup({ txStatus = 'PAID', notify, staleMs = 300_000, agentTokens = parseAgentTokens(`mac:${AGENT},mini:token-agente-mini`), publicUrl = 'https://tienda.example', simulatedAgents = [] } = {}) {
   const db = new PeyDb(':memory:');
   const sent = [];
   const send = notify ?? (async (message) => sent.push(message));
@@ -31,7 +32,7 @@ async function setup({ txStatus = 'PAID', notify, staleMs = 300_000, agentTokens
       return { id, status, amount: order.amount_cents / 100 };
     },
   };
-  const print = printRouter({ db: () => db, notify: send, pedidosToken: TOKEN, agentTokens, mediaDir: mkdtempSync(join(tmpdir(), 'media-')), publicUrl, staleMs, log: quiet });
+  const print = printRouter({ db: () => db, notify: send, pedidosToken: TOKEN, agentTokens, mediaDir: mkdtempSync(join(tmpdir(), 'media-')), publicUrl, staleMs, simulatedAgents, log: quiet });
   const app = express()
     .use(peyRouter({ db: () => db, pey, notify: async () => {}, pedidosToken: TOKEN, webhookSecret: SECRET, log: quiet }))
     .use(print);
@@ -236,4 +237,88 @@ test('subida de medios: tipo y tamaño validados, sólo el agente dueño del tra
 
 test('parseAgentTokens ignora renglones vacíos o sin token', () => {
   assert.deepEqual(parseAgentTokens(' a:1 , b:x:y,,c:,:d'), [{ name: 'a', token: '1' }, { name: 'b', token: 'x:y' }]);
+});
+
+test('simulador interno: apagado por default, sólo con PRINT_SIMULATOR=on', () => {
+  assert.equal(simulatorEnabled({}), false);
+  assert.equal(simulatorEnabled({ PRINT_AGENT_TOKENS: '' }), false);
+  assert.equal(simulatorEnabled({ PRINT_SIMULATOR: 'off' }), false);
+  assert.equal(simulatorEnabled({ PRINT_SIMULATOR: 'yes' }), false);
+  assert.equal(simulatorEnabled({ PRINT_SIMULATOR: 'on' }), true);
+  assert.equal(simulatorEnabled({ PRINT_SIMULATOR: ' ON ', PRINT_AGENT_TOKENS: 'mac:x' }), true);
+  const a = simulatorAgent();
+  const b = simulatorAgent();
+  assert.equal(a.name, SIM_AGENT);
+  assert.match(a.token, /^[0-9a-f]{64}$/);
+  assert.notEqual(a.token, b.token);
+});
+
+test('simulador interno: pago → trabajo → terminado, un aviso que dice «impresión simulada»; otro token sigue sin entrar', async () => {
+  const sim = simulatorAgent();
+  const s = await setup({ agentTokens: [sim], simulatedAgents: [sim.name] });
+  try {
+    assert.equal(await simulateOnce({ baseUrl: s.base, token: sim.token, printMs: 0, log: quiet }), null);
+    const order = await s.newOrder();
+    assert.equal((await s.webhook(order)).status, 200);
+    assert.equal(await simulateOnce({ baseUrl: s.base, token: sim.token, printMs: 0, log: quiet }), order.numRef);
+    const [job] = s.jobs();
+    assert.equal(job.estado, 'terminado');
+    assert.equal(job.claimed_by, SIM_AGENT);
+    assert.equal(s.sent.length, 1);
+    assert.equal(s.sent[0].text, `Tu llavero AB está lista (impresión simulada, folio ${order.numRef})`);
+    assert.equal(await simulateOnce({ baseUrl: s.base, token: sim.token, printMs: 0, log: quiet }), null);
+    assert.equal((await s.agent('/api/agent/jobs/next', {}, 'otro-token')).status, 401);
+  } finally {
+    await s.close();
+  }
+});
+
+test('el reporte final del agente responde sin esperar el aviso al cliente (segundo plano)', async () => {
+  const sent = [];
+  const t = await setup({ notify: (message) => (sent.push(message), new Promise(() => {})) });
+  const order = await t.newOrder();
+  await t.webhook(order);
+  const { numRef } = await (await t.agent('/api/agent/jobs/next')).json();
+  assert.equal((await t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'imprimiendo' })).status, 200);
+  const done = await Promise.race([
+    t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'terminado' }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('el reporte esperó al aviso')), 2000)),
+  ]);
+  assert.equal(done.status, 200);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].aviso, { tipo: 'terminado', folio: numRef, pieza: 'llavero', ligas: [], simulado: false });
+  await t.close();
+});
+
+test('el barrido de trabajos vencidos no deja colgado el poll del agente si el aviso no resuelve', async () => {
+  const sent = [];
+  const t = await setup({ staleMs: 20, notify: (message) => (sent.push(message), new Promise(() => {})) });
+  const order = await t.newOrder();
+  await t.webhook(order);
+  const { numRef } = await (await t.agent('/api/agent/jobs/next')).json();
+  assert.equal((await t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'imprimiendo' })).status, 200);
+  await new Promise((r) => setTimeout(r, 40));
+  const next = await Promise.race([
+    t.agent('/api/agent/jobs/next'),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('el poll esperó al aviso')), 2000)),
+  ]);
+  assert.equal(next.status, 204);
+  assert.equal(t.jobs()[0].estado, 'error');
+  assert.equal(sent.at(-1).aviso.tipo, 'error');
+  await t.close();
+});
+
+test('sin agentes ni simulador, un pedido pagado se queda en_cola y no se avisa «lista»', async () => {
+  const s = await setup({ agentTokens: [] });
+  try {
+    const order = await s.newOrder();
+    assert.equal((await s.webhook(order)).status, 200);
+    await s.print.sweep();
+    const [job] = s.jobs();
+    assert.equal(job.estado, 'en_cola');
+    assert.equal(job.claimed_by, null);
+    assert.equal(s.sent.length, 0);
+  } finally {
+    await s.close();
+  }
 });

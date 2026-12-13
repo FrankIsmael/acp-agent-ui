@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pide tu pieza · Ghosty</title>
+<link rel="icon" href="/favicon.png">
+<style>
+  :root { --ink: #1d1b19; --muted: #6b655e; --line: #e4ddd3; --bg: #f7f3ec; --card: #fffdf9; --accent: #1f6f5c; --ok: #1f6f5c; --err: #a1362b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 26rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 .35rem; letter-spacing: -.01em; }
+  .lead { color: var(--muted); margin: 0 0 1.75rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.25rem; }
+  fieldset { border: 0; margin: 0 0 1.25rem; padding: 0; }
+  legend, label.lbl { display: block; font-weight: 600; margin-bottom: .5rem; }
+  .piezas { display: grid; gap: .5rem; }
+  .pieza { display: flex; align-items: center; gap: .65rem; border: 1px solid var(--line); border-radius: 10px; padding: .8rem .9rem; cursor: pointer; min-height: 48px; }
+  .pieza:has(input:checked) { border-color: var(--accent); background: #eef6f2; }
+  .pieza input { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; margin: 0; }
+  input[type=text] { width: 100%; font: inherit; font-size: 1.4rem; letter-spacing: .3em; text-transform: uppercase; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #9fcbbd; outline-offset: 2px; }
+  .hint { color: var(--muted); font-size: .875rem; margin: .4rem 0 0; }
+  button { width: 100%; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; padding: .9rem 1rem; min-height: 48px; cursor: pointer; }
+  button[disabled] { opacity: .6; cursor: progress; }
+  .error { color: var(--err); margin: .75rem 0 0; min-height: 1.5em; }
+  .pago { text-align: center; }
+  .pago img { width: 100%; max-width: 260px; aspect-ratio: 1; image-rendering: pixelated; display: block; margin: .25rem auto 1rem; }
+  .datos { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; text-align: left; margin: 0 auto 1rem; max-width: 260px; }
+  .datos dt { color: var(--muted); }
+  .datos dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .espera { color: var(--muted); font-size: .9rem; }
+  button.secundario { color: var(--accent); background: transparent; border: 1px solid var(--line); margin-top: .75rem; }
+  .listo { font-size: 1.25rem; font-weight: 700; color: var(--ok); margin: .5rem 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pide tu pieza</h1>
+  <p class="lead">Elige tu pieza y tus iniciales, paga con CoDi desde la app de tu banco y la imprimimos.</p>
+
+  <form id="pedido" class="card" novalidate>
+    <fieldset>
+      <legend>Pieza</legend>
+      <div class="piezas">
+        <label class="pieza"><input type="radio" name="pieza" value="llavero" checked> Llavero</label>
+        <label class="pieza"><input type="radio" name="pieza" value="placa"> Placa</label>
+        <label class="pieza"><input type="radio" name="pieza" value="portatarjetas"> Portatarjetas</label>
+      </div>
+    </fieldset>
+    <label class="lbl" for="iniciales">Iniciales</label>
+    <input id="iniciales" name="iniciales" type="text" inputmode="text" autocomplete="off" maxlength="3" pattern="[A-Za-z]{1,3}" required aria-describedby="iniciales-hint">
+    <p class="hint" id="iniciales-hint">De 1 a 3 letras, sin acentos.</p>
+    <p class="error" id="error" role="alert"></p>
+    <button type="submit" id="enviar">Pedir y pagar</button>
+  </form>
+
+  <section id="consulta" class="card pago" hidden aria-live="polite">
+    <p id="consulta-msg" class="espera">Revisando el estado de tu pedido…</p>
+    <div id="sin-estado" hidden>
+      <p class="espera">No lo vuelvas a pagar: si ya pagaste, tu pago cuenta. Lo seguimos intentando solos.</p>
+      <button type="button" id="reintentar">Reintentar</button>
+      <button type="button" id="otro-sin-estado" class="secundario">Hacer otro pedido</button>
+    </div>
+  </section>
+
+  <section id="pago" class="card pago" hidden aria-live="polite">
+    <div id="por-pagar">
+      <img id="qr" alt="Código QR de CoDi para pagar el pedido">
+      <dl class="datos">
+        <dt>Monto</dt><dd id="monto"></dd>
+        <dt>Referencia</dt><dd id="numref"></dd>
+      </dl>
+      <p class="espera">Escanea el QR con la app de tu banco. Esta página se actualiza sola cuando llegue el pago.</p>
+      <p class="espera">¿Ya pagaste? Espera aquí la confirmación. Si el QR venció o ya no lo vas a pagar, haz otro pedido.</p>
+      <button type="button" id="new-order" class="secundario">Hacer otro pedido</button>
+    </div>
+    <div id="pagado" hidden>
+      <p class="listo">Pagado</p>
+      <p id="listo"></p>
+      <p class="espera">Este pedido ya está pagado: no vuelvas a pagarlo.</p>
+      <button type="button" id="otro">Hacer otro pedido</button>
+    </div>
+  </section>
+</main>
+<script>
+  const form = document.getElementById('pedido');
+  const error = document.getElementById('error');
+  const enviar = document.getElementById('enviar');
+  const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    const pieza = form.pieza.value;
+    const iniciales = form.iniciales.value.trim().toUpperCase();
+    if (!/^[A-Z]{1,3}$/.test(iniciales)) {
+      error.textContent = 'Escribe de 1 a 3 letras.';
+      form.iniciales.focus();
+      return;
+    }
+    enviar.disabled = true;
+    try {
+      const res = await fetch('/api/pedidos/web', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pieza, iniciales }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        error.textContent = res.status === 429 ? 'Hiciste muchos pedidos seguidos; intenta en unos minutos.'
+          : res.status === 400 ? 'Revisa la pieza y las iniciales.'
+          : 'No pudimos generar el cobro. Intenta de nuevo en un momento.';
+        return;
+      }
+      mostrarPago(data, pieza, iniciales);
+    } catch {
+      error.textContent = 'Sin conexión. Intenta de nuevo.';
+    } finally {
+      enviar.disabled = false;
+    }
+  });
+
+  // El pedido se guarda en el navegador (y su id en la URL) para que al recargar se consulte su
+  // estado antes de mostrar nada: un pedido pagado nunca vuelve a enseñar su QR.
+  const guardado = (orderId) => {
+    try { return JSON.parse(localStorage.getItem(`pedido:${orderId}`)); } catch { return null; }
+  };
+  const guardar = (pedido) => {
+    try {
+      localStorage.setItem(`pedido:${pedido.orderId}`, JSON.stringify(pedido));
+      localStorage.setItem('pedido:ultimo', pedido.orderId);
+    } catch {}
+  };
+  const olvidar = (orderId) => {
+    try {
+      localStorage.removeItem(`pedido:${orderId}`);
+      if (localStorage.getItem('pedido:ultimo') === orderId) localStorage.removeItem('pedido:ultimo');
+    } catch {}
+  };
+
+  // Pedido que la página está mostrando: al dejarlo, su consulta de pago deja de repetirse.
+  let currentOrderId = null;
+
+  function mostrarPago(data, pieza, iniciales) {
+    guardar({ orderId: data.orderId, numRef: data.numRef, amount: data.amount, qrImage: data.qrImage, pieza, iniciales });
+    history.replaceState(null, '', `?pedido=${encodeURIComponent(data.orderId)}`);
+    const qr = document.getElementById('qr');
+    if (data.qrImage) qr.src = data.qrImage; else qr.hidden = true;
+    document.getElementById('monto').textContent = pesos.format(data.amount);
+    document.getElementById('numref').textContent = data.numRef;
+    form.hidden = true;
+    document.getElementById('pago').hidden = false;
+    currentOrderId = data.orderId;
+    esperarPago(data.orderId, pieza, iniciales);
+  }
+
+  function mostrarPagado(orderId, pieza, iniciales) {
+    // Ya no se guarda el QR de un pedido pagado; sólo lo necesario para el aviso.
+    guardar({ orderId, pieza, iniciales, status: 'paid' });
+    const qr = document.getElementById('qr');
+    qr.removeAttribute('src');
+    qr.hidden = true;
+    document.getElementById('por-pagar').hidden = true;
+    document.getElementById('listo').textContent = pieza
+      ? `Pago confirmado, imprimiendo tu ${pieza} ${iniciales}`
+      : 'Pago confirmado, tu pieza está en la cola de impresión.';
+    document.getElementById('pagado').hidden = false;
+    form.hidden = true;
+    document.getElementById('pago').hidden = false;
+  }
+
+  // Si el servidor no contesta en ESTADO_MS, la consulta cuenta como fallo (no se queda colgada).
+  const ESTADO_MS = 8000;
+  async function consultarEstado(orderId) {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const consulta = (async () => {
+      const res = await fetch(`/api/pedidos/${encodeURIComponent(orderId)}/estado`, { cache: 'no-store', signal: ctrl?.signal });
+      if (res.status === 404) return 'no_existe';
+      return res.status === 200 ? (await res.json())?.status ?? null : null;
+    })();
+    const limite = new Promise((_, reject) => setTimeout(() => { ctrl?.abort(); reject(new Error('timeout')); }, ESTADO_MS));
+    return Promise.race([consulta, limite]);
+  }
+
+  function esperarPago(orderId, pieza, iniciales) {
+    const revisar = async () => {
+      if (currentOrderId !== orderId) return;
+      try {
+        const status = await consultarEstado(orderId);
+        if (currentOrderId !== orderId) return;
+        if (status === 'paid') return mostrarPagado(orderId, pieza, iniciales);
+      } catch {}
+      setTimeout(revisar, 3000);
+    };
+    setTimeout(revisar, 3000);
+  }
+
+  // Consulta de estado al abrir o recargar. Si falla (red, tiempo límite, respuesta distinta de
+  // 200/404), avisa y reintenta sola cada RETRY_MS o con «Reintentar»: nunca muestra el QR ni el
+  // formulario vacío sin saber si el pedido ya se pagó (riesgo de pagar dos veces).
+  const RETRY_MS = 5000;
+  const consulta = document.getElementById('consulta');
+  const consultaMsg = document.getElementById('consulta-msg');
+  const sinEstado = document.getElementById('sin-estado');
+  const reintentar = document.getElementById('reintentar');
+  let recovering = null; // { orderId, pedido, attempt } mientras no se sabe el estado
+  async function recuperar() {
+    const r = recovering;
+    if (!r) return;
+    const attempt = ++r.attempt;
+    reintentar.disabled = true;
+    if (sinEstado.hidden) consultaMsg.textContent = 'Revisando el estado de tu pedido…';
+    let status = null;
+    try { status = await consultarEstado(r.orderId); } catch {}
+    if (recovering !== r || r.attempt !== attempt) return; // el cliente se fue o hay otro intento
+    reintentar.disabled = false;
+    if (status === 'paid' || status === 'pending' || status === 'no_existe') {
+      recovering = null;
+      consulta.hidden = true;
+      sinEstado.hidden = true;
+      if (status === 'paid') return mostrarPagado(r.orderId, r.pedido.pieza, r.pedido.iniciales);
+      // Pendiente: se vuelve a mostrar el QR guardado (si no hay, sólo se espera el pago sin QR).
+      if (status === 'pending') return mostrarPago({ amount: 0, numRef: '', qrImage: null, ...r.pedido }, r.pedido.pieza, r.pedido.iniciales);
+      olvidar(r.orderId);
+      form.hidden = false;
+      return;
+    }
+    consultaMsg.textContent = 'No pudimos confirmar si tu pedido ya está pagado.';
+    sinEstado.hidden = false;
+    setTimeout(() => { if (recovering === r && r.attempt === attempt) recuperar(); }, RETRY_MS);
+  }
+  reintentar.addEventListener('click', recuperar);
+
+  const startOver = () => {
+    currentOrderId = null;
+    recovering = null;
+    try { localStorage.removeItem('pedido:ultimo'); } catch {}
+    history.replaceState(null, '', location.pathname);
+    consulta.hidden = true;
+    sinEstado.hidden = true;
+    document.getElementById('pago').hidden = true;
+    document.getElementById('pagado').hidden = true;
+    document.getElementById('por-pagar').hidden = false;
+    const qr = document.getElementById('qr');
+    qr.removeAttribute('src');
+    qr.hidden = false;
+    form.reset();
+    form.hidden = false;
+  };
+  document.getElementById('otro').addEventListener('click', startOver);
+  document.getElementById('new-order').addEventListener('click', startOver);
+  document.getElementById('otro-sin-estado').addEventListener('click', startOver);
+
+  // Al abrir o recargar: si hay un pedido, primero su estado; el QR sólo se muestra si sigue pendiente.
+  (() => {
+    let orderId = new URLSearchParams(location.search).get('pedido');
+    if (!orderId) { try { orderId = localStorage.getItem('pedido:ultimo'); } catch {} }
+    if (!orderId) return;
+    form.hidden = true;
+    consulta.hidden = false;
+    recovering = { orderId, pedido: guardado(orderId) || { orderId }, attempt: 0 };
+    recuperar();
+  })();
+</script>
+</body>
+</html>

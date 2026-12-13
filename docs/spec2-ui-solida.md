@@ -1,7 +1,7 @@
 # Spec 2 — UI propia, mostrando lo que hace mientras lo hace
 
 > Sesión 2 del taller. **La app de este documento es la que vive en la raíz del repo.** Un primer
-> intento en SPA quedó en [`legacy/`](../legacy/) con su propio documento.
+> intento en SPA (`legacy/`) se eliminó del repo; queda en el historial de git.
 >
 > **Estado: ✅ verificado de punta a punta.** Un turno desde el navegador llega al agente, que
 > escribe en el disco de su caja y responde con markdown, tokens y costo.
@@ -10,7 +10,7 @@
 
 ## 1. Qué cambia respecto al primer intento
 
-| | Primer intento (`legacy/web/`) | Esta app (la raíz) |
+| | Primer intento (`legacy/web/`, en el historial) | Esta app (la raíz) |
 |---|---|---|
 | Render | SPA de Vite servida por `node:http` | SSR con React Router en Express |
 | Rutas | `/` y `/c/:id` | 9 rutas, layout compartido |
