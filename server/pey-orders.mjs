@@ -10,7 +10,10 @@ import QRCode from 'qrcode';
 export const PIEZAS = ['llavero', 'placa', 'portatarjetas'];
 const INICIALES = /^[A-Z]{1,3}$/;
 const PEY_API = 'https://api.pey.mx';
-const QR_EXPIRATION_S = 900;
+// El QR vive 24 h para que el cliente pague cuando pueda. Pey deja pagar el mismo QR varias
+// veces mientras no expire: markPaid sólo acepta el primer pago (un aviso, un trabajo de
+// impresión) y cualquier otro queda como 'pago_extra' en el log para revisar la devolución.
+const QR_EXPIRATION_S = 86400; // 24 h
 const WEBHOOK_TOLERANCE_S = 5 * 60;
 // Precio de demo del hackatón ($20 por pieza) en centavos; después se cambia con PEY_PRECIOS (JSON en pesos).
 const DEFAULT_PRICES_CENTS = { llavero: 2000, placa: 2000, portatarjetas: 2000 };

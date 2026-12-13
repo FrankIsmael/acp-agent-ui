@@ -131,10 +131,11 @@ test('pedido válido con token correcto: orderId, numRef de 7 dígitos y QR', as
     assert.match(body.orderId, /^[0-9a-f-]{36}$/);
     assert.match(body.numRef, /^\d{7}$/);
     assert.equal(body.qrImage, `data:image/png;base64,${QR_PNG}`);
+    assert.equal(body.expiresIn, 86400);
     const [sent] = t.calls.createQr;
     assert.deepEqual(
       { ...sent, metadata: undefined },
-      { amount: 20, concept: 'Ghosty placa FM', numRef: body.numRef, expiration: 900, generateImage: true, metadata: undefined },
+      { amount: 20, concept: 'Ghosty placa FM', numRef: body.numRef, expiration: 86400, generateImage: true, metadata: undefined },
     );
     assert.ok(sent.concept.length <= 40);
     assert.equal(sent.metadata.orderId, body.orderId);
@@ -319,12 +320,24 @@ test('un segundo pago al mismo QR ya pagado: no avisa otra vez y deja aviso en e
     assert.equal((await t.webhook(paidEvent(created), { id: 'msg_a' })).status, 200);
     const res = await t.webhook(paidEvent(created, { transactionId: '01TXN0000000000000000000002' }), { id: 'msg_b' });
     assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, pagado: true, duplicado: true });
     const row = t.db.order(created.orderId);
     assert.equal(row.status, 'paid');
     assert.equal(row.transaction_id, '01TXN0000000000000000000001');
     assert.equal(t.calls.notify.length, 1);
     assert.equal(t.db.webhookResult('msg_b'), 'pago_extra');
-    assert.ok(t.logs.some((m) => m.includes('pago extra') && m.includes('01TXN0000000000000000000002')));
+    assert.ok(
+      t.logs.some((m) => m.includes('pago extra') && m.includes('01TXN0000000000000000000002') && m.includes('revisar devolución')),
+    );
+    // Un solo trabajo de impresión, el del primer pago.
+    const jobs = () => t.db.db.prepare('SELECT order_id FROM print_jobs').all();
+    assert.equal(jobs().length, 1);
+    // Si Pey reintenta el mismo aviso del pago extra, no se duplica nada.
+    const again = await t.webhook(paidEvent(created, { transactionId: '01TXN0000000000000000000002' }), { id: 'msg_b' });
+    assert.equal((await again.json()).duplicado, true);
+    assert.equal(t.calls.notify.length, 1);
+    assert.equal(jobs().length, 1);
+    assert.equal(t.db.webhookResult('msg_b'), 'pago_extra');
   } finally {
     await t.close();
   }
