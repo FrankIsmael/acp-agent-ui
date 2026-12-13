@@ -16,7 +16,7 @@ Existía antes del corte (último commit previo: `d5f399a`, 2026-11-26):
 - Material del taller **Sistemas Agénticos** (fixtergeek): `docs/spec1` a `spec6`, `ESTADO.md` y `legacy/`.
 - Despliegue en Oracle (`deploy/oracle/`, `docs/oracle-deployment.md`).
 
-**Origen de la base.** La app previa parte del repositorio `blissito/acp-agent-ui` (taller Sistemas Agénticos, de blissito/Fixter), que el README indica como punto de partida. **Declarado por el equipo:** tiene permiso del autor de esa base para usarla y presentarla. Ese repositorio no incluye archivo `LICENSE` en su raíz, por lo que el permiso es el del autor y no el de una licencia publicada.
+**Origen de la base.** La app previa parte del repositorio `blissito/acp-agent-ui` (taller Sistemas Agénticos, de blissito/Fixter), que el README indica como punto de partida. **Declarado por el equipo:** tiene permiso verbal del autor de esa base para usarla y presentarla. Ese repositorio no incluye archivo `LICENSE` en su raíz, por lo que el permiso es el del autor y no el de una licencia publicada.
 
 ## Trabajo del Periodo de Construcción
 
@@ -39,7 +39,13 @@ La integración con la impresora Bambu Lab P2S se probó con simulador y con cli
 
 ## Herramientas de IA
 
-- **Claude / Claude Code** se usó para escribir código, pruebas y documentación, y para redactar issues y PRs. Los commits declaran, con `Co-Authored-By`, **Claude Opus 5.5** (commit de corte) y **Claude Sonnet 5.5** (`f87d084`). Esos trailers solo prueban lo que cada commit declara; no afirmamos más modelos que esos.
+**Claude / Claude Code** se usó para escribir código, pruebas y documentación, y para redactar issues y PRs. Modelos que declaran los commits con `Co-Authored-By`:
+
+- **Antes del corte:** Claude Fable 5.1, Claude Opus 5 y Claude Opus 5.5.
+- **Desde el corte:** Claude Opus 5.5 y Claude Sonnet 5.5; algunos commits dicen solo «Claude».
+
+Esos trailers solo prueban lo que cada commit declara; no afirmamos más modelos que esos.
+
 - **Agentes de Ghosty** (plataforma de Ghosty Studio) crearon commits, issues y PRs con la cuenta `ghosty-studio[bot]`; algunos commits tienen autor `claude`.
 - **En producción**, el agente de WhatsApp opera con IA para atender pedidos. Un humano define las reglas y revisa los cambios.
 
@@ -47,36 +53,60 @@ La integración con la impresora Bambu Lab P2S se probó con simulador y con cli
 
 - **Pey (CoDi):** cobro por QR y confirmación de pagos por webhook. Pey y CoDi son de terceros; este proyecto no tiene afiliación con ellos. Requiere cuenta y llaves propias del equipo. Pey devuelve el QR como imagen en base64 (`generateImage: true`) y, si no la trae, se dibuja desde `qrString` con `qrcode`.
 - **Bambu Lab P2S:** impresora 3D que usa el agente de impresión por red local (LAN) con MQTT/FTP, según el protocolo LAN publicado por la comunidad. **No es una integración oficial de Bambu Lab ni la pieza impresa es un producto oficial de la marca.** Bambu Lab es una marca de terceros.
-- **Herramientas externas del flujo de impresión:** `ffmpeg` (foto y timelapse; lo invoca `print-agent/src/bambu-lan.mjs`), OpenSCAD (modelo `print-agent/models/llavero.scad`) y Bambu Studio CLI (laminado, descrito como siguiente paso en `docs/impresion-p2s.md`).
+- **Herramientas externas del flujo de impresión** (se instalan aparte; el repositorio no las distribuye):
+  - `ffmpeg` (LGPL-2.1-or-later; algunas partes opcionales son GPL, según cómo se compile): foto y timelapse, lo invoca `print-agent/src/bambu-lan.mjs`.
+  - OpenSCAD (GPL-2.0-or-later, con excepción para CGAL): modelo `print-agent/models/llavero.scad`.
+  - Bambu Studio CLI (AGPL-3.0): laminado, descrito como siguiente paso en `docs/impresion-p2s.md`.
 - **WhatsApp Business (WABA) vía la API de Ghosty** (`/api/v2/partner/turns`, OAuth2, `/board/.../reply`): canal de mensajes con los clientes. No somos una integración oficial de WhatsApp Business.
 - **`ghosty-dev`** (`gate.mjs`, `evidence.mjs`, skill y agente revisor en `.github/` y `.agents/`): herramientas de flujo de desarrollo de Ghosty, generadas por `ghosty-dev init` en el commit de corte.
 - **EasyBits (Ghosty Lite / microVM):** hospedaje del agente y del sandbox. Ver `README.md`.
+- **instabox** (`api.instabox.sh`): proveedor alternativo de cajas para el agente (`app/.server/agent-box.ts`); requiere llave propia.
+- **Google Maps Platform** (Maps JavaScript API y Routes API): mapas y rutas de la app previa (`app/components/MapCard.tsx`, `app/hooks/useGoogleMapsScript.ts`); requiere llave propia y se usa bajo los términos de Google.
+- **Google Tag Manager:** analítica que la app previa carga en producción (`app/root.tsx`).
+- **Tipografía Cash Sans** (propietaria, de Block): `app/app.css` la carga desde `cash-f.squarecdn.com` y es de la app previa. **El equipo no ha confirmado tener licencia o permiso para usarla**; queda pendiente.
 
 ## Dependencias de código abierto
+
+Licencias según el `package.json` de cada paquete instalado (para `mqtt` y `basic-ftp`, según el registro npm). No se revisaron las dependencias transitivas.
 
 Dependencias que usa el flujo «Paga y se imprime» (servidor de pedidos y agente de impresión):
 
 | Paquete | Uso | Origen | Licencia |
 |---|---|---|---|
-| `express` | Servidor HTTP y rutas de pedidos, `/pedido` y webhook de Pey | previa, reutilizada | MIT (v. más reciente) |
-| `qrcode` | Respaldo: dibuja el QR desde `qrString` cuando Pey no devuelve la imagen (`server/pey-orders.mjs`) | previa, reutilizada | MIT (v. más reciente) |
-| `mqtt` (`print-agent`) | Comunicación con la P2S | nueva en el Periodo | MIT (v. más reciente) |
-| `basic-ftp` (`print-agent`) | Envío de archivos a la P2S | nueva en el Periodo | MIT (v. más reciente) |
+| `express` | Servidor HTTP y rutas de pedidos, `/pedido` y webhook de Pey | previa, reutilizada | MIT |
+| `qrcode` | Respaldo: dibuja el QR desde `qrString` cuando Pey no devuelve la imagen (`server/pey-orders.mjs`) | previa, reutilizada | MIT |
+| `compression`, `morgan`, `@react-router/express` | Las carga `server.js` para todas las rutas, incluidas las del flujo | previa, reutilizada | MIT |
+| `mqtt` (`print-agent`) | Comunicación con la P2S | nueva en el Periodo | MIT |
+| `basic-ftp` (`print-agent`) | Envío de archivos a la P2S | nueva en el Periodo | MIT |
 | `node:sqlite` (Node, sin paquete adicional) | Base de datos de pedidos | nueva en el Periodo | Incluida en Node.js |
 
-Las licencias MIT se consultaron en el registro npm para la versión más reciente de cada paquete, no para la versión instalada ni para las dependencias transitivas.
+Dependencias de la app previa que siguen en `package.json` y no importa el flujo «Paga y se imprime», aunque viajan en el mismo build. Se declaran, pero no se presentan como trabajo del Periodo. El canal de Slack solo arranca con `SLACK_BOT_TOKEN`.
 
-`compression`, `morgan` y `@react-router/express` los carga `server.js` para todas las rutas, incluidas las del flujo; son de la app previa y se despliegan en el mismo proceso.
+| Paquetes | Licencia |
+|---|---|
+| `@whiskeysockets/baileys`, `@slack/bolt`, `@easybits.cloud/sdk`, `@react-router/node`, `react`, `react-dom`, `react-router`, `motion`, `zod`, `ws`, `clsx`, `tailwind-merge` | MIT |
+| `@radix-ui/react-collapsible`, `@radix-ui/react-dialog`, `@radix-ui/react-dropdown-menu`, `@radix-ui/react-scroll-area`, `@radix-ui/react-select`, `@radix-ui/react-slot`, `@radix-ui/react-switch`, `@radix-ui/react-tabs`, `@radix-ui/react-tooltip` | MIT |
+| `@agentclientprotocol/sdk`, `streamdown`, `class-variance-authority` | Apache-2.0 |
+| `lucide-react` | ISC |
+| `@hapi/boom` | BSD-3-Clause |
+| `isbot` | Unlicense |
 
-Dependencias de la app previa que siguen en `package.json` y no importa el flujo «Paga y se imprime», aunque viajan en el mismo build: `@whiskeysockets/baileys` (MIT, v. más reciente), `@slack/bolt` (MIT, v. más reciente; el canal de Slack solo arranca con `SLACK_BOT_TOKEN`), `@easybits.cloud/sdk`, `@agentclientprotocol/sdk`, `react`, `react-dom`, `react-router`, `streamdown`, `motion`, `lucide-react`, `zod`, `ws`, `tailwindcss`, `vite`, `typescript`, y las demás de `package.json` (`@radix-ui/*`, `class-variance-authority`, `clsx`, `isbot`, `tailwind-merge`, `@hapi/boom`, `@types/*`, entre otras). Se declaran, pero no se presentan como trabajo del Periodo.
+Dependencias de desarrollo:
 
-`package.json` declara rangos de versión (`^`); el único `package-lock.json` es el de la raíz y `print-agent/` no tiene lockfile.
+| Paquetes | Licencia |
+|---|---|
+| `vite`, `tailwindcss`, `@tailwindcss/vite`, `@tailwindcss/typography`, `tw-animate-css`, `@react-router/dev`, `@types/compression`, `@types/express`, `@types/morgan`, `@types/node`, `@types/qrcode`, `@types/react`, `@types/react-dom`, `@types/ws` | MIT |
+| `typescript` | Apache-2.0 |
+
+`package.json` declara rangos de versión (`^`). Hay lockfiles en la raíz y en `legacy/web/` y `legacy/web/client/` (material previo); `print-agent/` no tiene.
 
 Interfaz derivada de goose Desktop (`NOTICE`): Apache-2.0.
 
 ## Derechos de uso y licencias
 
-- **Licencia del repo:** este repositorio se publica bajo licencia MIT (ver [`LICENSE`](../LICENSE)).
-- La base de la app (taller Sistemas Agénticos, `blissito/acp-agent-ui`) no incluye `LICENSE`; el autor autorizó al equipo a usarla libremente. **Declarado por el equipo** (permiso verbal).
+- **Licencia del repo:** el repositorio no incluye archivo `LICENSE`; no se publica bajo una licencia abierta. Las dependencias y el código de terceros conservan sus propias licencias.
+- La base de la app (`blissito/acp-agent-ui`) no incluye `LICENSE`; el autor dio al equipo permiso verbal para usarla y presentarla. **Declarado por el equipo.**
+- El material del taller (`docs/spec1` a `spec6`, `ESTADO.md`, `legacy/`) es previo y de sus autores; no se presenta como trabajo del equipo en el Periodo y el equipo no declara un permiso escrito sobre él.
 - La interfaz derivada de goose se usa bajo Apache-2.0 (ver `NOTICE`).
+- La tipografía Cash Sans no tiene permiso confirmado (ver «Servicios y herramientas de terceros»).
 - Pey, WhatsApp Business y EasyBits se usan con cuentas y acuerdos propios del equipo.

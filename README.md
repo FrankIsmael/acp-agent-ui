@@ -5,8 +5,6 @@ own disk, and you interact with it through the [Agent Client Protocol](https://a
 WebSocket.
 
 > Hackathon entry «Paga y se imprime» (Prototipa Lab): what predates the build period, AI use, third-party services and licenses are declared in [`docs/ORIGINALIDAD.md`](docs/ORIGINALIDAD.md) (in Spanish).
->
-> License: MIT, see [`LICENSE`](LICENSE).
 
 ```text
 [ Browser ]
