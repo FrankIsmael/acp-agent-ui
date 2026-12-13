@@ -232,6 +232,7 @@ export function orderService({
       return { status: 502, body: { error: 'Pey no generó el QR' } };
     }
     if (qr.id) db().setCodiQrId(orderId, qr.id);
+    if (qr.qrString) db().setQrString(orderId, qr.qrString);
     // Pey puede devolver qrImage null aunque el QR exista: se dibuja desde qrString.
     // El QR ya está vivo en Pey, así que un fallo al dibujarlo no tumba el pedido: se
     // responde con qrString para que el agente lo pueda mostrar.
@@ -261,7 +262,7 @@ export function orderService({
 
 /**
  * Rutas de cobro: POST /api/pedidos (agente, con token), POST /api/pedidos/web y la página
- * /pedido (públicas), GET /api/pedidos/:orderId/estado y POST /api/pey/webhook (también
+ * /pedido (públicas), GET /api/pedidos/:orderId/estado, GET /api/pedidos/:orderId/qr.png y POST /api/pey/webhook (también
  * /webhooks/pey, la URL ya registrada en Pey).
  */
 export function peyRouter({
@@ -313,6 +314,26 @@ export function peyRouter({
     const order = db().order(req.params.orderId);
     if (!order) return res.status(404).json({ error: 'pedido no encontrado' });
     res.json({ status: order.status });
+  });
+
+  // PNG del QR de un pedido pendiente, por liga pública (qrUrl de crear_pedido): WhatsApp no
+  // recibe la imagen incrustada del MCP, pero sí una foto por URL. Ya pagado o vencido (24 h) no se sirve (410).
+  router.get('/api/pedidos/:orderId/qr.png', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const order = db().order(req.params.orderId);
+    if (!order?.qr_string) return res.status(404).json({ error: 'QR no encontrado' });
+    if (order.status !== 'pending') return res.status(410).json({ error: 'el pedido ya no está pendiente' });
+    if (nowMs() - order.created_at > QR_EXPIRATION_S * 1000) return res.status(410).json({ error: 'el QR ya venció' });
+    let png;
+    try {
+      const match = String(await renderQr(order.qr_string)).match(/^data:image\/png;base64,(.+)$/);
+      if (!match) throw new Error('renderQr no devolvió un PNG');
+      png = Buffer.from(match[1], 'base64');
+    } catch (error) {
+      log.error(`[pey] no se dibujó el QR del pedido ${order.order_id}: ${error.message}`);
+      return res.status(500).json({ error: 'no se pudo dibujar el QR' });
+    }
+    res.type('image/png').send(png);
   });
 
   router.get('/pedido', (_req, res) => {

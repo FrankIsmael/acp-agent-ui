@@ -8,18 +8,19 @@ El servidor Express expone `POST /mcp` para que el agente de Ghosty que atiende 
 |---|---|---|
 | `listar_catalogo` | — | `piezas`: `llavero`, `placa` y `portatarjetas` con `precio` en MXN (de `PEY_PRECIOS`). |
 | `cotizar` | `pieza`, `iniciales` | `precio` y `resumen`. No cobra ni crea pedido. |
-| `crear_pedido` | `pieza`, `iniciales`, `ghostyRef` | `orderId`, `numRef`, `monto`, `qrString`, `expiraEnSegundos` y el QR como imagen PNG. |
+| `crear_pedido` | `pieza`, `iniciales`, `ghostyRef` | `orderId`, `numRef`, `monto`, `qrString`, `expiraEnSegundos`, el QR como imagen PNG y, con `PUBLIC_URL`, `qrUrl`. |
 | `estado_pedido` | `numRef` | Sólo `{ "estado": … }`: `pending`, `paid`, `imprimiendo`, `terminado` o `error`. |
 
 - Validan igual que `POST /api/pedidos` (`validateOrder`): una pieza desconocida o iniciales que no sean de 1 a 3 letras dan un error legible (`isError: true`, «Entrada inválida: …») y no se crea orden.
 - `crear_pedido` usa el mismo `orderService` de `server/pey-orders.mjs` que `/api/pedidos` y `/api/pedidos/web`, así que el cobro es el mismo. `ghostyRef` es la conversación donde llegan los avisos «Pago confirmado» y «Pieza lista»; no puede empezar con `web:` ni ser `.` o `..`. Con `GHOSTY_NOTIFY_MODE=board-reply` (ver `docs/avisos-whatsapp.md`) debe ser una referencia que el tablero de Sales reconozca: `wa:<teléfono>` (lada incluida, sólo dígitos) o el id de la tarjeta.
+- `qrUrl` es una liga pública al PNG del QR: `<PUBLIC_URL>/api/pedidos/<orderId>/qr.png` (sin la barra final de `PUBLIC_URL`). WhatsApp no recibe la imagen incrustada del MCP, así que el agente debe mandar esa liga como foto al cliente. Sin `PUBLIC_URL` no se incluye. La ruta responde el PNG mientras el pedido está pendiente (`Cache-Control: no-store`), 404 si el pedido no existe o no tiene QR y 410 si ya se pagó o si el QR ya venció (24 h).
 - Ninguna herramienta marca un pedido como pagado ni lo manda a imprimir. Eso sólo lo hace el webhook firmado de Pey (`/api/pey/webhook`), después de confirmar la transacción.
 
 ## Configuración del servidor
 
 1. Genera un token largo, por ejemplo con `openssl rand -hex 32`.
 2. Ponlo en la variable de entorno `MCP_TOKEN` del servidor, nunca en el repo. Sin `MCP_TOKEN`, `/mcp` responde 503. Sin token o con uno equivocado, responde 401.
-3. `crear_pedido` necesita además `PEY_API_KEY`, igual que `/api/pedidos`. El aviso de pago usa `PEY_WEBHOOK_SECRET` y `GHOSTY_*` (ver `.env.example`).
+3. `crear_pedido` necesita además `PEY_API_KEY`, igual que `/api/pedidos`, y `PUBLIC_URL` (la URL https del servidor) para devolver `qrUrl`. El aviso de pago usa `PEY_WEBHOOK_SECRET` y `GHOSTY_*` (ver `.env.example`).
 
 ## Agregarlo en Ghosty
 
@@ -56,7 +57,7 @@ curl -s https://<tu-dominio>/mcp \
 >
 > *(`crear_pedido` con `{ "pieza": "placa", "iniciales": "FM", "ghostyRef": "wa:5212331293536" }` → `numRef` 4827153 y el QR)*
 >
-> **Ghosty:** Listo, escanea este QR desde la app de tu banco. Tu referencia es 4827153 y el QR vence en 15 minutos. *(manda la imagen del QR)*
+> **Ghosty:** Listo, escanea este QR desde la app de tu banco. Tu referencia es 4827153 y el QR vence en 24 horas. *(manda como foto la liga `qrUrl`)*
 >
 > *(El cliente paga. Pey avisa por el webhook y Ghosty recibe «Pago confirmado: tu placa FM entra a la cola de impresión».)*
 >

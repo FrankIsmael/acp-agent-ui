@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import express from 'express';
 import { PeyDb } from '../server/pey-db.mjs';
 import { newNumRef, peyRouter, pricesFromEnv, signWebhook, validateOrder, verifyWebhook } from '../server/pey-orders.mjs';
@@ -71,12 +75,38 @@ const paidEvent = (created, extra = {}) => ({
   ...extra,
 });
 
+test('base vieja sin qr_string: abre sin error, recibe la columna y abrirla dos veces no falla', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pey-db-'));
+  const path = join(dir, 'pey.db');
+  try {
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE pey_orders (
+      order_id TEXT PRIMARY KEY, num_ref TEXT NOT NULL, codi_qr_id TEXT, amount_cents INTEGER NOT NULL,
+      pieza TEXT NOT NULL, iniciales TEXT NOT NULL, ghosty_ref TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+      transaction_id TEXT UNIQUE, created_at INTEGER NOT NULL, paid_at INTEGER)`);
+    old.prepare("INSERT INTO pey_orders (order_id, num_ref, amount_cents, pieza, iniciales, ghosty_ref, created_at) VALUES ('o1', '1234567', 2000, 'llavero', 'AB', 'wa:1', 1)").run();
+    old.close();
+    for (let i = 0; i < 2; i++) {
+      const db = new PeyDb(path);
+      const cols = db.db.prepare('PRAGMA table_info(pey_orders)').all().map((c) => c.name);
+      assert.equal(cols.filter((c) => c === 'qr_string').length, 1);
+      assert.equal(db.order('o1').iniciales, 'AB');
+      db.setQrString('o1', '{"TYP":20}');
+      assert.equal(db.order('o1').qr_string, '{"TYP":20}');
+      db.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('tablas pey_orders, pey_webhook_events, print_jobs y ghosty_oauth en :memory:', () => {
   const db = new PeyDb(':memory:');
   const tables = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r.name);
   assert.deepEqual(tables, ['ghosty_oauth', 'pey_orders', 'pey_webhook_events', 'print_jobs']);
   const cols = db.db.prepare('PRAGMA table_info(pey_orders)').all().map((c) => c.name);
-  assert.deepEqual(cols, ['order_id', 'num_ref', 'codi_qr_id', 'amount_cents', 'pieza', 'iniciales', 'ghosty_ref', 'status', 'transaction_id', 'created_at', 'paid_at']);
+  assert.deepEqual(cols, ['order_id', 'num_ref', 'codi_qr_id', 'qr_string', 'amount_cents', 'pieza', 'iniciales', 'ghosty_ref', 'status', 'transaction_id', 'created_at', 'paid_at']);
   db.close();
 });
 
