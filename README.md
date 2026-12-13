@@ -4,6 +4,8 @@ A web interface for an agent that **does not run on yours**: it lives inside a m
 own disk, and you interact with it through the [Agent Client Protocol](https://agentclientprotocol.com) over
 WebSocket.
 
+> Originalidad, fecha de corte del hackatón y licencias: [`docs/ORIGINALIDAD.md`](docs/ORIGINALIDAD.md).
+
 ```text
 [ Browser ]
      │  SSE — events already translated, the browser never speaks ACP
