@@ -13,7 +13,7 @@ Existía antes del corte (último commit previo: `d5f399a`, 2026-11-26):
 - La aplicación web del agente: chat, conexión ACP por WebSocket, tarjetas de herramientas y pensamiento, selector de modelo, historial de conversaciones y vista principal (`app/`, `server.js`, `scripts/`).
 - Skills (`.agents/skills`), artifacts, permisos y extensiones de la vista principal.
 - Interfaz derivada de goose Desktop (Apache-2.0). Ver `NOTICE`: `app/theme/theme-tokens.ts`, `app/app.css` y `app/components/ui/`.
-- Material del taller **Sistemas Agénticos** (fixtergeek): `docs/spec1` a `spec6`, `ESTADO.md` y `legacy/`.
+- Material del taller **Sistemas Agénticos** (fixtergeek): `docs/spec1` a `spec6`, `ESTADO.md` y `legacy/` (ya eliminada; queda en el historial de git).
 - Despliegue en Oracle (`deploy/oracle/`, `docs/oracle-deployment.md`).
 
 **Origen de la base.** La app previa parte del repositorio `blissito/acp-agent-ui` (taller Sistemas Agénticos, de blissito/Fixter), que el README indica como punto de partida. **Declarado por el equipo:** tiene permiso verbal del autor de esa base para usarla y presentarla. Ese repositorio no incluye archivo `LICENSE` en su raíz, por lo que el permiso es el del autor y no el de una licencia publicada.
@@ -106,7 +106,7 @@ Interfaz derivada de goose Desktop (`NOTICE`): Apache-2.0.
 
 - **Licencia del repo:** el repositorio no incluye archivo `LICENSE`; no se publica bajo una licencia abierta. Las dependencias y el código de terceros conservan sus propias licencias.
 - La base de la app (`blissito/acp-agent-ui`) no incluye `LICENSE`; el autor dio al equipo permiso verbal para usarla y presentarla. **Declarado por el equipo.**
-- El material del taller (`docs/spec1` a `spec6`, `ESTADO.md`, `legacy/`) es previo y de sus autores; no se presenta como trabajo del equipo en el Periodo y el equipo no declara un permiso escrito sobre él.
+- El material del taller (`docs/spec1` a `spec6`, `ESTADO.md`, y `legacy/` en el historial) es previo y de sus autores; no se presenta como trabajo del equipo en el Periodo y el equipo no declara un permiso escrito sobre él.
 - La interfaz derivada de goose se usa bajo Apache-2.0 (ver `NOTICE`).
 - La tipografía Cash Sans no tiene permiso confirmado (ver «Servicios y herramientas de terceros»).
 - Pey, WhatsApp Business y EasyBits se usan con cuentas y acuerdos propios del equipo.

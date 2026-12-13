@@ -41,7 +41,7 @@ one document per session in [`docs/`](docs/).
 | 6 | Doing your thing: skills | [`spec6-habilidades.md`](docs/spec6-habilidades.md) | planned |
 
 Day-to-day operational status lives in [`ESTADO.md`](ESTADO.md). An early attempt at the
-interface, as SPA, ended up in [`legacy/`](legacy/).
+interface, as SPA, was removed; it remains in the git history.
 
 ## Running it
 

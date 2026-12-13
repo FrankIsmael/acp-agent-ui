@@ -477,7 +477,7 @@ de ejecución de comandos; solo lectura/escritura y búsqueda”*.
 > **La ruta real es `/root/.ghosty/config.toml`** (no `~/.config/ghosty`); es donde `ghosty auth set`
 > escribe. Y si el agente se consume desde el **app web desplegado**, la copia de `server.mjs` en esa
 > caja **también** debe declarar `terminal: true` (la copia de trabajo ya lo trae, la desplegada se
-> queda atrás; ver [`legacy/spec-web-spa.md`](../legacy/spec-web-spa.md) §12).
+> queda atrás; ver `legacy/spec-web-spa.md` §12 en el historial de git).
 
 > Con esto el agente ya puede `Bash`/editar archivos y levantar un servidor web dentro de su caja
 > (ej. `python3 -m http.server`, `npx vite`).
