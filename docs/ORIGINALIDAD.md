@@ -39,7 +39,7 @@ Commits posteriores al corte (según el historial de `main`):
 
 ## Servicios de terceros
 
-- **Pey (CoDi):** cobro por QR y confirmación de pagos por webhook. Pey es el procesador de pagos. Requiere cuenta y llaves propias.
+- **Pey (CoDi):** cobro por QR y confirmación de pagos por webhook. Pey es el procesador de pagos. Requiere cuenta y llaves propias. Pey devuelve el QR como imagen en base64 (`generateImage: true`) y, si no la trae, se dibuja desde `qrString` con `qrcode`.
 - **Bambu Lab P2S:** impresora 3D que usa el agente de impresión por red local (LAN) y MQTT/FTP. **No es una integración oficial de Bambu Lab ni la pieza impresa es un producto oficial de la marca.** Bambu Lab es una marca de terceros.
 - **WhatsApp Business (WABA) vía Ghosty:** canal de mensajes con los clientes. No somos una integración oficial de WhatsApp Business.
 - **EasyBits (Ghosty Lite / microVM):** hospedaje del agente y del sandbox. Ver `README.md`.
@@ -47,21 +47,21 @@ Commits posteriores al corte (según el historial de `main`):
 
 ## Dependencias de código abierto
 
+Dependencias que usa el flujo «Paga y se imprime» (servidor de pedidos y agente de impresión):
+
 | Paquete | Uso | Licencia |
 |---|---|---|
-| goose (UI derivada) | Base de la interfaz (`NOTICE`) | Apache-2.0 (según `NOTICE`) |
-| `@whiskeysockets/baileys` | Conexión no oficial a WhatsApp Web (librería no oficial, no afiliada a Meta, versión RC) | verificar |
-| `@easybits.cloud/sdk` | Cliente de la plataforma EasyBits | verificar |
-| `@agentclientprotocol/sdk` | Protocolo ACP | verificar |
-| `@slack/bolt` | Integración con Slack | verificar |
-| `react`, `react-dom`, `react-router`, `@react-router/*` | Interfaz y ruteo | verificar |
-| `express`, `compression`, `morgan` | Servidor HTTP | verificar |
-| `qrcode` | Generación del QR | verificar |
-| `streamdown`, `motion`, `lucide-react` | Render de markdown, animaciones, iconos | verificar |
-| `mqtt`, `basic-ftp` (`print-agent`) | Comunicación con la P2S | verificar |
-| `zod`, `ws`, `tailwindcss`, `vite`, `typescript` | Validación, WebSocket, estilos, build | verificar |
+| `express` | Servidor HTTP y rutas de pedidos, `/pedido` y webhook de Pey | verificar |
+| `qrcode` | Dibuja el QR desde `qrString` cuando Pey no devuelve la imagen (`server/pey-orders.mjs`) | verificar |
+| `mqtt` (`print-agent`) | Comunicación con la P2S | verificar |
+| `basic-ftp` (`print-agent`) | Envío de archivos a la P2S | verificar |
+| `node:sqlite` (Node, sin paquete adicional) | Base de datos de pedidos | Incluida en Node.js |
 
-Las versiones exactas están en `package.json` y `print-agent/package.json`.
+Interfaz derivada de goose (`NOTICE`): Apache-2.0, según `NOTICE`.
+
+Dependencias de la app previa que siguen en `package.json` pero no usa el flujo Paga y se imprime: `@whiskeysockets/baileys`, `@slack/bolt`, `@easybits.cloud/sdk`, `@agentclientprotocol/sdk`, `react`, `react-dom`, `react-router`, `@react-router/*`, `compression`, `morgan`, `streamdown`, `motion`, `lucide-react`, `zod`, `ws`, `tailwindcss`, `vite` y `typescript`. Su licencia no se ha verificado; no son parte del trabajo evaluado.
+
+Las versiones exactas están en `package.json` y `print-agent/package.json` (este último solo declara `mqtt` y `basic-ftp`).
 
 ## Derechos de uso y licencias
 
