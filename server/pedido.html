@@ -65,7 +65,12 @@
       </dl>
       <p class="espera">Escanea el QR con la app de tu banco. Esta página se actualiza sola cuando llegue el pago.</p>
     </div>
-    <p class="listo" id="listo" hidden></p>
+    <div id="pagado" hidden>
+      <p class="listo">Pagado</p>
+      <p id="listo"></p>
+      <p class="espera">Este pedido ya está pagado: no vuelvas a pagarlo.</p>
+      <button type="button" id="otro">Hacer otro pedido</button>
+    </div>
   </section>
 </main>
 <script>
@@ -106,7 +111,27 @@
     }
   });
 
+  // El pedido se guarda en el navegador (y su id en la URL) para que al recargar se consulte su
+  // estado antes de mostrar nada: un pedido pagado nunca vuelve a enseñar su QR.
+  const guardado = (orderId) => {
+    try { return JSON.parse(localStorage.getItem(`pedido:${orderId}`)); } catch { return null; }
+  };
+  const guardar = (pedido) => {
+    try {
+      localStorage.setItem(`pedido:${pedido.orderId}`, JSON.stringify(pedido));
+      localStorage.setItem('pedido:ultimo', pedido.orderId);
+    } catch {}
+  };
+  const olvidar = (orderId) => {
+    try {
+      localStorage.removeItem(`pedido:${orderId}`);
+      if (localStorage.getItem('pedido:ultimo') === orderId) localStorage.removeItem('pedido:ultimo');
+    } catch {}
+  };
+
   function mostrarPago(data, pieza, iniciales) {
+    guardar({ orderId: data.orderId, numRef: data.numRef, amount: data.amount, qrImage: data.qrImage, pieza, iniciales });
+    history.replaceState(null, '', `?pedido=${encodeURIComponent(data.orderId)}`);
     const qr = document.getElementById('qr');
     if (data.qrImage) qr.src = data.qrImage; else qr.hidden = true;
     document.getElementById('monto').textContent = pesos.format(data.amount);
@@ -116,23 +141,63 @@
     esperarPago(data.orderId, pieza, iniciales);
   }
 
+  function mostrarPagado(orderId, pieza, iniciales) {
+    // Ya no se guarda el QR de un pedido pagado; sólo lo necesario para el aviso.
+    guardar({ orderId, pieza, iniciales, status: 'paid' });
+    const qr = document.getElementById('qr');
+    qr.removeAttribute('src');
+    qr.hidden = true;
+    document.getElementById('por-pagar').hidden = true;
+    document.getElementById('listo').textContent = pieza
+      ? `Pago confirmado, imprimiendo tu ${pieza} ${iniciales}`
+      : 'Pago confirmado, tu pieza está en la cola de impresión.';
+    document.getElementById('pagado').hidden = false;
+    form.hidden = true;
+    document.getElementById('pago').hidden = false;
+  }
+
+  async function consultarEstado(orderId) {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(orderId)}/estado`, { cache: 'no-store' });
+    if (res.status === 404) return 'no_existe';
+    return res.ok ? (await res.json()).status : null;
+  }
+
   function esperarPago(orderId, pieza, iniciales) {
     const revisar = async () => {
       try {
-        const res = await fetch(`/api/pedidos/${encodeURIComponent(orderId)}/estado`, { cache: 'no-store' });
-        const data = res.ok ? await res.json() : null;
-        if (data && data.status === 'paid') {
-          document.getElementById('por-pagar').hidden = true;
-          const listo = document.getElementById('listo');
-          listo.textContent = `Pago confirmado, imprimiendo tu ${pieza} ${iniciales}`;
-          listo.hidden = false;
-          return;
-        }
+        if ((await consultarEstado(orderId)) === 'paid') return mostrarPagado(orderId, pieza, iniciales);
       } catch {}
       setTimeout(revisar, 3000);
     };
     setTimeout(revisar, 3000);
   }
+
+  document.getElementById('otro').addEventListener('click', () => {
+    try { localStorage.removeItem('pedido:ultimo'); } catch {}
+    history.replaceState(null, '', location.pathname);
+    document.getElementById('pago').hidden = true;
+    document.getElementById('pagado').hidden = true;
+    document.getElementById('por-pagar').hidden = false;
+    document.getElementById('qr').hidden = false;
+    form.reset();
+    form.hidden = false;
+  });
+
+  // Al abrir o recargar: si hay un pedido, primero su estado; el QR sólo se muestra si sigue pendiente.
+  (async () => {
+    let orderId = new URLSearchParams(location.search).get('pedido');
+    if (!orderId) { try { orderId = localStorage.getItem('pedido:ultimo'); } catch {} }
+    if (!orderId) return;
+    const pedido = guardado(orderId) || { orderId };
+    form.hidden = true;
+    let status = null;
+    try { status = await consultarEstado(orderId); } catch {}
+    if (status === 'paid') return mostrarPagado(orderId, pedido.pieza, pedido.iniciales);
+    // Pendiente: se vuelve a mostrar el QR guardado (si no hay, sólo se espera el pago sin QR).
+    if (status === 'pending') return mostrarPago({ amount: 0, numRef: '', qrImage: null, ...pedido }, pedido.pieza, pedido.iniciales);
+    if (status === 'no_existe') olvidar(orderId);
+    form.hidden = false;
+  })();
 </script>
 </body>
 </html>
