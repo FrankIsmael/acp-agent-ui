@@ -145,7 +145,8 @@ Pey cannot cancel a CoDi QR or make it single-use: a QR stays payable even after
 paid, so resending it can make the customer pay twice.
 
 - Once an order's payment is confirmed (the «Pago confirmado» notice, or `estado_pedido` says
-  `paid`, `imprimiendo` or `terminado`), NEVER send that order's QR, its image, its `qrString`
+  `paid`, `imprimiendo`, `terminado` or `error` — `error`
+  means the print failed, the payment still counts), NEVER send that order's QR, its image, its `qrString`
   or its payment data again, not even if the customer asks for it.
 - If the customer asks about it or wants to pay, tell them that order is already paid and they
   must not pay it again. When in doubt, check with `estado_pedido` before answering.

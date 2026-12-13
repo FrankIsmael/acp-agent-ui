@@ -31,6 +31,7 @@
   .datos dt { color: var(--muted); }
   .datos dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .espera { color: var(--muted); font-size: .9rem; }
+  button.secundario { color: var(--accent); background: transparent; border: 1px solid var(--line); margin-top: .75rem; }
   .listo { font-size: 1.25rem; font-weight: 700; color: var(--ok); margin: .5rem 0; }
   [hidden] { display: none !important; }
 </style>
@@ -64,6 +65,8 @@
         <dt>Referencia</dt><dd id="numref"></dd>
       </dl>
       <p class="espera">Escanea el QR con la app de tu banco. Esta página se actualiza sola cuando llegue el pago.</p>
+      <p class="espera">¿Ya pagaste? Espera aquí la confirmación. Si el QR venció o ya no lo vas a pagar, haz otro pedido.</p>
+      <button type="button" id="new-order" class="secundario">Hacer otro pedido</button>
     </div>
     <div id="pagado" hidden>
       <p class="listo">Pagado</p>
@@ -129,6 +132,9 @@
     } catch {}
   };
 
+  // Pedido que la página está mostrando: al dejarlo, su consulta de pago deja de repetirse.
+  let currentOrderId = null;
+
   function mostrarPago(data, pieza, iniciales) {
     guardar({ orderId: data.orderId, numRef: data.numRef, amount: data.amount, qrImage: data.qrImage, pieza, iniciales });
     history.replaceState(null, '', `?pedido=${encodeURIComponent(data.orderId)}`);
@@ -138,6 +144,7 @@
     document.getElementById('numref').textContent = data.numRef;
     form.hidden = true;
     document.getElementById('pago').hidden = false;
+    currentOrderId = data.orderId;
     esperarPago(data.orderId, pieza, iniciales);
   }
 
@@ -164,24 +171,32 @@
 
   function esperarPago(orderId, pieza, iniciales) {
     const revisar = async () => {
+      if (currentOrderId !== orderId) return;
       try {
-        if ((await consultarEstado(orderId)) === 'paid') return mostrarPagado(orderId, pieza, iniciales);
+        const status = await consultarEstado(orderId);
+        if (currentOrderId !== orderId) return;
+        if (status === 'paid') return mostrarPagado(orderId, pieza, iniciales);
       } catch {}
       setTimeout(revisar, 3000);
     };
     setTimeout(revisar, 3000);
   }
 
-  document.getElementById('otro').addEventListener('click', () => {
+  const startOver = () => {
+    currentOrderId = null;
     try { localStorage.removeItem('pedido:ultimo'); } catch {}
     history.replaceState(null, '', location.pathname);
     document.getElementById('pago').hidden = true;
     document.getElementById('pagado').hidden = true;
     document.getElementById('por-pagar').hidden = false;
-    document.getElementById('qr').hidden = false;
+    const qr = document.getElementById('qr');
+    qr.removeAttribute('src');
+    qr.hidden = false;
     form.reset();
     form.hidden = false;
-  });
+  };
+  document.getElementById('otro').addEventListener('click', startOver);
+  document.getElementById('new-order').addEventListener('click', startOver);
 
   // Al abrir o recargar: si hay un pedido, primero su estado; el QR sólo se muestra si sigue pendiente.
   (async () => {

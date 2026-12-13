@@ -130,3 +130,21 @@ test('«Hacer otro pedido» tras pagar: vuelve al formulario y crea un pedido nu
   assert.equal(p.els.numref.textContent, '7654321');
   assert.equal(p.location.search, '?pedido=o-2');
 });
+
+test('dejar un pedido pendiente: su pago tardío ya no tapa el formulario ni el pedido nuevo', async () => {
+  const p = page({
+    search: '?pedido=o-1',
+    storage: { 'pedido:o-1': JSON.stringify(ORDER) },
+    estado: (url) => ({ status: 200, body: { status: url.includes('o-1') && paid ? 'paid' : 'pending' } }),
+  });
+  let paid = false;
+  await p.settle();
+  p.els['new-order'].fire('click');
+  assert.equal(p.els.pedido.hidden, false);
+  assert.equal(p.location.search, '');
+  paid = true;
+  await p.tick();
+  assert.equal(p.els.pedido.hidden, false);
+  assert.equal(p.els.pago.hidden, true);
+  assert.equal(p.fetches.length, 1, 'no se sigue consultando el pedido abandonado');
+});
