@@ -57,6 +57,15 @@
     <button type="submit" id="enviar">Pedir y pagar</button>
   </form>
 
+  <section id="consulta" class="card pago" hidden aria-live="polite">
+    <p id="consulta-msg" class="espera">Revisando el estado de tu pedido…</p>
+    <div id="sin-estado" hidden>
+      <p class="espera">No lo vuelvas a pagar: si ya pagaste, tu pago cuenta. Lo seguimos intentando solos.</p>
+      <button type="button" id="reintentar">Reintentar</button>
+      <button type="button" id="otro-sin-estado" class="secundario">Hacer otro pedido</button>
+    </div>
+  </section>
+
   <section id="pago" class="card pago" hidden aria-live="polite">
     <div id="por-pagar">
       <img id="qr" alt="Código QR de CoDi para pagar el pedido">
@@ -163,10 +172,17 @@
     document.getElementById('pago').hidden = false;
   }
 
+  // Si el servidor no contesta en ESTADO_MS, la consulta cuenta como fallo (no se queda colgada).
+  const ESTADO_MS = 8000;
   async function consultarEstado(orderId) {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(orderId)}/estado`, { cache: 'no-store' });
-    if (res.status === 404) return 'no_existe';
-    return res.ok ? (await res.json()).status : null;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const consulta = (async () => {
+      const res = await fetch(`/api/pedidos/${encodeURIComponent(orderId)}/estado`, { cache: 'no-store', signal: ctrl?.signal });
+      if (res.status === 404) return 'no_existe';
+      return res.status === 200 ? (await res.json())?.status ?? null : null;
+    })();
+    const limite = new Promise((_, reject) => setTimeout(() => { ctrl?.abort(); reject(new Error('timeout')); }, ESTADO_MS));
+    return Promise.race([consulta, limite]);
   }
 
   function esperarPago(orderId, pieza, iniciales) {
@@ -182,10 +198,49 @@
     setTimeout(revisar, 3000);
   }
 
+  // Consulta de estado al abrir o recargar. Si falla (red, tiempo límite, respuesta distinta de
+  // 200/404), avisa y reintenta sola cada RETRY_MS o con «Reintentar»: nunca muestra el QR ni el
+  // formulario vacío sin saber si el pedido ya se pagó (riesgo de pagar dos veces).
+  const RETRY_MS = 5000;
+  const consulta = document.getElementById('consulta');
+  const consultaMsg = document.getElementById('consulta-msg');
+  const sinEstado = document.getElementById('sin-estado');
+  const reintentar = document.getElementById('reintentar');
+  let recovering = null; // { orderId, pedido, attempt } mientras no se sabe el estado
+  async function recuperar() {
+    const r = recovering;
+    if (!r) return;
+    const attempt = ++r.attempt;
+    reintentar.disabled = true;
+    if (sinEstado.hidden) consultaMsg.textContent = 'Revisando el estado de tu pedido…';
+    let status = null;
+    try { status = await consultarEstado(r.orderId); } catch {}
+    if (recovering !== r || r.attempt !== attempt) return; // el cliente se fue o hay otro intento
+    reintentar.disabled = false;
+    if (status === 'paid' || status === 'pending' || status === 'no_existe') {
+      recovering = null;
+      consulta.hidden = true;
+      sinEstado.hidden = true;
+      if (status === 'paid') return mostrarPagado(r.orderId, r.pedido.pieza, r.pedido.iniciales);
+      // Pendiente: se vuelve a mostrar el QR guardado (si no hay, sólo se espera el pago sin QR).
+      if (status === 'pending') return mostrarPago({ amount: 0, numRef: '', qrImage: null, ...r.pedido }, r.pedido.pieza, r.pedido.iniciales);
+      olvidar(r.orderId);
+      form.hidden = false;
+      return;
+    }
+    consultaMsg.textContent = 'No pudimos confirmar si tu pedido ya está pagado.';
+    sinEstado.hidden = false;
+    setTimeout(() => { if (recovering === r && r.attempt === attempt) recuperar(); }, RETRY_MS);
+  }
+  reintentar.addEventListener('click', recuperar);
+
   const startOver = () => {
     currentOrderId = null;
+    recovering = null;
     try { localStorage.removeItem('pedido:ultimo'); } catch {}
     history.replaceState(null, '', location.pathname);
+    consulta.hidden = true;
+    sinEstado.hidden = true;
     document.getElementById('pago').hidden = true;
     document.getElementById('pagado').hidden = true;
     document.getElementById('por-pagar').hidden = false;
@@ -197,21 +252,17 @@
   };
   document.getElementById('otro').addEventListener('click', startOver);
   document.getElementById('new-order').addEventListener('click', startOver);
+  document.getElementById('otro-sin-estado').addEventListener('click', startOver);
 
   // Al abrir o recargar: si hay un pedido, primero su estado; el QR sólo se muestra si sigue pendiente.
-  (async () => {
+  (() => {
     let orderId = new URLSearchParams(location.search).get('pedido');
     if (!orderId) { try { orderId = localStorage.getItem('pedido:ultimo'); } catch {} }
     if (!orderId) return;
-    const pedido = guardado(orderId) || { orderId };
     form.hidden = true;
-    let status = null;
-    try { status = await consultarEstado(orderId); } catch {}
-    if (status === 'paid') return mostrarPagado(orderId, pedido.pieza, pedido.iniciales);
-    // Pendiente: se vuelve a mostrar el QR guardado (si no hay, sólo se espera el pago sin QR).
-    if (status === 'pending') return mostrarPago({ amount: 0, numRef: '', qrImage: null, ...pedido }, pedido.pieza, pedido.iniciales);
-    if (status === 'no_existe') olvidar(orderId);
-    form.hidden = false;
+    consulta.hidden = false;
+    recovering = { orderId, pedido: guardado(orderId) || { orderId }, attempt: 0 };
+    recuperar();
   })();
 </script>
 </body>
