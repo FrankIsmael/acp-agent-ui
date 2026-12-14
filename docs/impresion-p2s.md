@@ -54,7 +54,13 @@ PRINT_SERVER_URL=https://tu-servidor PRINT_AGENT_TOKEN=<token> PRINTER=sim npm s
 PRINT_SERVER_URL=https://tu-servidor PRINT_AGENT_TOKEN=<token> PRINTER=bambu \
   BAMBU_IP=192.168.1.50 BAMBU_SERIAL=<serie> BAMBU_ACCESS_CODE=<código> \
   PRINT_MODELS_DIR=./models npm start
+# Demo con la P2S: cada pedido con sus iniciales, arranque rápido, ranura 4 del AMS:
+PRINT_SERVER_URL=https://tu-servidor PRINT_AGENT_TOKEN=<token> PRINTER=bambu \
+  BAMBU_IP=192.168.1.50 BAMBU_SERIAL=<serie> BAMBU_ACCESS_CODE=<código> \
+  PRINT_BUILD_CMD=./bin/build-model.mjs PRINT_DEMO=on PRINT_AMS_TRAY=3 npm start
 ```
+
+Prueba directa de la impresora, sin servidor ni pedido (así se hizo la primera impresión): `node --env-file=$HOME/.print-agent.env bin/imprimir.mjs models/llavero-PEL-demo.3mf`. Toma las credenciales del archivo, respeta `PRINT_DEMO` y `PRINT_AMS_TRAY`, registra el avance y guarda `imprimir-capa.jpg` e `imprimir-final.jpg` en la carpeta actual. El archivo de credenciales vive fuera del repo.
 
 | Variable del agente | |
 |---|---|
@@ -62,7 +68,9 @@ PRINT_SERVER_URL=https://tu-servidor PRINT_AGENT_TOKEN=<token> PRINTER=bambu \
 | `PRINTER` | `sim` (default) o `bambu`. |
 | `BAMBU_IP`, `BAMBU_SERIAL`, `BAMBU_ACCESS_CODE` | De la P2S. **Nunca van al repo**: ponlas en el entorno del servicio o en un archivo fuera del repo con permisos 600. |
 | `PRINT_MODELS_DIR` | Carpeta con `<pieza>.3mf` ya laminado (demo). |
-| `PRINT_BUILD_CMD` | Opcional: programa que se ejecuta como `cmd <pieza> <iniciales> <salida.3mf>` y deja el `.3mf` con las iniciales puestas. |
+| `PRINT_BUILD_CMD` | Programa que se ejecuta como `cmd <pieza> <iniciales> <salida.3mf>` y deja el `.3mf` con las iniciales puestas. El del repo es `./bin/build-model.mjs` (OpenSCAD + Bambu Studio instalados). Sin esta variable se imprime `<pieza>.3mf` tal cual, **sin** las iniciales del pedido. |
+| `PRINT_AMS_TRAY` | Ranura del AMS con la que imprimir, contando desde 0 (la ranura 4 es `3`). Sin ella no se envía `ams_mapping`. |
+| `PRINT_DEMO` | `on` para demos: sin nivelación ni calibración de vibración, y velocidad «sport» desde la primera capa. Con `build-model.mjs` además recorta el G-code de arranque (sin sonido, calibración de extrusión, limpieza larga de boquilla, barrido de vibración ni nivelación: usa la malla guardada) y lamina con capas de 0.28 mm. Usarlo solo con la misma placa, limpia y ya nivelada. |
 | `PRINT_POLL_SECONDS` | Cada cuánto pregunta por trabajos (10). |
 
 ### Como servicio
@@ -72,9 +80,9 @@ PRINT_SERVER_URL=https://tu-servidor PRINT_AGENT_TOKEN=<token> PRINTER=bambu \
 
 ## Modelos
 
-`print-agent/models/llavero.scad` (48×20×4.2 mm) toma `iniciales` como parámetro: `openscad -D 'iniciales="AB"' -o llavero-AB.stl llavero.scad`. Placa y portatarjetas quedan para después: sin su `.3mf` el trabajo termina en `error` con «no hay modelo laminado».
+`print-agent/models/llavero.scad` es la placa de la primera impresión (redonda, con ojal y hueso calado; 31.6×40 mm, base 1.5 mm + letras 1 mm; el cuerpo está en `llavero-cuerpo.scad`) y toma `iniciales` (1 a 3 letras) como parámetro: `openscad -D 'iniciales="AB"' -o llavero-AB.stl llavero.scad`. Placa y portatarjetas quedan para después: sin su `.3mf` el trabajo termina en `error` con «no hay modelo laminado».
 
-Para la demo se usa un `.3mf` ya laminado por pieza (la meta es acercarse a 5 minutos con la base preimpresa). El laminado automático con las iniciales (OpenSCAD → Bambu Studio CLI) se conecta con `PRINT_BUILD_CMD`.
+Con `PRINT_BUILD_CMD=./bin/build-model.mjs` cada pedido se lamina con sus iniciales (OpenSCAD → Bambu Studio CLI, perfiles «0.24mm Standard @BBL P2S» y «Bambu PLA Basic», placa Textured PEI; se cambian con `PRINT_PROCESS` y `PRINT_FILAMENT`). Tarda unos 2 s. Prueba a mano: `PRINT_DEMO=on ./bin/build-model.mjs llavero PEL /tmp/llavero-PEL.3mf`. La placa estima 3 min 13 s con `PRINT_DEMO=on` y 9 min 50 s sin él (la primera impresión, con base de 2 mm, tardó 10 min 41 s). `models/llavero-PEL.3mf` y `llavero-PEL-demo.3mf` son la placa con PEL ya laminada.
 
 ## Qué está probado y qué no
 

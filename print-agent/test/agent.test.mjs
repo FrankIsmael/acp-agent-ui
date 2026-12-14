@@ -126,3 +126,22 @@ test('Bambu LAN: status traduce gcode_state', async () => {
 test('Bambu LAN: sin IP/serie/código no arranca', () => {
   assert.throws(() => new BambuLanPrinter({ ip: '1.1.1.1' }), /faltan/);
 });
+
+test('Bambu LAN: el modo demo no nivela y sube la velocidad una sola vez, ya imprimiendo', async () => {
+  const b = fakeBambu();
+  b.printer.demo = true;
+  const started = b.printer.start({ job: { numRef: '1' }, model: { file: '/tmp/a.3mf' } });
+  setTimeout(() => b.push({ gcode_state: 'PREPARE' }), 10);
+  await started;
+  b.push({ gcode_state: 'RUNNING', layer_num: 5 }); // capa que quedó del trabajo anterior
+  await b.printer.status();
+  b.push({ layer_num: 0 });
+  await b.printer.status();
+  b.push({ layer_num: 1 });
+  await b.printer.status();
+  await b.printer.status();
+  const sent = b.published.filter((p) => p[0] !== 'subscribe').map((p) => p[1].print);
+  assert.equal(sent[0].bed_leveling, false);
+  assert.equal(sent[0].vibration_cali, false);
+  assert.deepEqual(sent.slice(1).map((c) => [c.command, c.param]), [['print_speed', '3']]);
+});

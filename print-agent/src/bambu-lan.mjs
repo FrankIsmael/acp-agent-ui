@@ -11,9 +11,9 @@ const run = promisify(execFile);
 const RUNNING = new Set(['PREPARE', 'SLICING', 'RUNNING', 'PAUSE']);
 
 export class BambuLanPrinter {
-  constructor({ ip, serial, accessCode, mqttConnect, ftpFactory, startTimeoutMs = 90_000, now = Date.now, log = console, ffmpeg = 'ffmpeg' }) {
+  constructor({ ip, serial, accessCode, mqttConnect, ftpFactory, startTimeoutMs = 90_000, now = Date.now, log = console, ffmpeg = 'ffmpeg', demo = false, amsTray }) {
     if (!ip || !serial || !accessCode) throw new Error('faltan BAMBU_IP, BAMBU_SERIAL o BAMBU_ACCESS_CODE');
-    Object.assign(this, { ip, serial, accessCode, startTimeoutMs, now, log, ffmpeg });
+    Object.assign(this, { ip, serial, accessCode, startTimeoutMs, now, log, ffmpeg, demo, amsTray });
     this.mqttConnect = mqttConnect ?? (async (url, opts) => (await import('mqtt')).default.connect(url, opts));
     this.ftpFactory = ftpFactory ?? (async () => new (await import('basic-ftp')).Client());
     this.print = {}; // último estado reportado por la impresora (se va fusionando)
@@ -45,7 +45,7 @@ export class BambuLanPrinter {
   async uploadFile(file) {
     const ftp = await this.ftpFactory();
     try {
-      await ftp.access({ host: this.ip, port: 990, user: 'bblp', password: this.accessCode, secure: 'implicit', secureOptions: { rejectUnauthorized: false } });
+      await ftp.access({ host: this.ip, port: 990, user: 'bblp', password: this.accessCode, secure: 'implicit', secureOptions: { host: this.ip, rejectUnauthorized: false } });
       await ftp.uploadFrom(file, basename(file));
     } finally {
       ftp.close();
@@ -58,6 +58,8 @@ export class BambuLanPrinter {
     const remote = await this.uploadFile(model.file);
     this.print = { gcode_state: undefined };
     this.startedAt = this.now();
+    this.speedPending = this.demo;
+    this.sawLayerZero = false;
     const command = {
       print: {
         sequence_id: '0',
@@ -66,11 +68,12 @@ export class BambuLanPrinter {
         subtask_name: `ghosty-${job.numRef}`,
         url: `ftp:///${remote}`,
         timelapse: true,
-        bed_leveling: true,
+        bed_leveling: !this.demo, // demo: sin nivelar, para arrancar antes
         flow_cali: false,
-        vibration_cali: true,
+        vibration_cali: !this.demo,
         layer_inspect: false,
-        use_ams: false,
+        use_ams: true,
+        ...(this.amsTray !== undefined && { ams_mapping: [this.amsTray] }), // ranura del AMS, contando desde 0
         project_id: '0',
         profile_id: '0',
         task_id: '0',
@@ -92,6 +95,13 @@ export class BambuLanPrinter {
     const state = this.print.gcode_state;
     if (state === 'FINISH') return { state: 'finished' };
     if (state === 'FAILED') return { state: 'failed', reason: `la impresora reportó fallo${this.print.print_error ? ` (código ${this.print.print_error})` : ''}` };
+    // Modo demo: velocidad «sport». Se manda ya en la primera capa, porque el G-code de arranque la reinicia.
+    // Al arrancar la impresora aún reporta la capa del trabajo anterior: sólo vale la 1 después de ver la 0.
+    if (this.print.layer_num === 0) this.sawLayerZero = true;
+    if (this.speedPending && this.sawLayerZero && state === 'RUNNING' && this.print.layer_num >= 1) {
+      this.client.publish(`device/${this.serial}/request`, JSON.stringify({ print: { sequence_id: '0', command: 'print_speed', param: '3' } }), () => {});
+      this.speedPending = false;
+    }
     if (RUNNING.has(state)) return { state: 'running', progress: this.print.mc_percent };
     throw new Error(`estado inesperado de la impresora: ${state ?? 'sin datos'}`);
   }
@@ -101,12 +111,12 @@ export class BambuLanPrinter {
     try {
       const { stdout } = await run(
         this.ffmpeg,
-        ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-i', `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`, '-frames:v', '1', '-f', 'image2', '-c:v', 'mjpeg', '-'],
+        ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`, '-frames:v', '1', '-f', 'image2', '-c:v', 'mjpeg', '-'],
         { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
       );
       return stdout.length ? stdout : null;
     } catch (error) {
-      this.log.warn(`[bambu] sin foto: ${error.message}`);
+      this.log.warn(`[bambu] sin foto: ${error.message.replaceAll(this.accessCode, '***')}`);
       return null;
     }
   }
@@ -115,7 +125,7 @@ export class BambuLanPrinter {
   async timelapse() {
     const ftp = await this.ftpFactory();
     try {
-      await ftp.access({ host: this.ip, port: 990, user: 'bblp', password: this.accessCode, secure: 'implicit', secureOptions: { rejectUnauthorized: false } });
+      await ftp.access({ host: this.ip, port: 990, user: 'bblp', password: this.accessCode, secure: 'implicit', secureOptions: { host: this.ip, rejectUnauthorized: false } });
       const files = (await ftp.list('/timelapse')).filter((f) => f.name.endsWith('.mp4') && (f.modifiedAt?.getTime() ?? 0) >= this.startedAt - 60_000);
       const latest = files.sort((a, b) => b.modifiedAt - a.modifiedAt)[0];
       if (!latest) return null;

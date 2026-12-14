@@ -18,7 +18,7 @@ const api = createApi({ baseUrl: need('PRINT_SERVER_URL'), token: need('PRINT_AG
 const simulated = (env.PRINTER || 'sim') === 'sim';
 const printer = simulated
   ? new SimulatedPrinter({ ticks: Number(env.SIM_TICKS || 3) })
-  : new BambuLanPrinter({ ip: need('BAMBU_IP'), serial: need('BAMBU_SERIAL'), accessCode: need('BAMBU_ACCESS_CODE') });
+  : new BambuLanPrinter({ ip: need('BAMBU_IP'), serial: need('BAMBU_SERIAL'), accessCode: need('BAMBU_ACCESS_CODE'), demo: env.PRINT_DEMO === 'on', amsTray: env.PRINT_AMS_TRAY ? Number(env.PRINT_AMS_TRAY) : undefined });
 const models = simulated ? stubModels() : fileModels({ dir: env.PRINT_MODELS_DIR || './models', buildCmd: env.PRINT_BUILD_CMD });
 
 const stop = new AbortController();
