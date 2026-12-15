@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BambuLanPrinter } from '../src/bambu-lan.mjs';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 
 // Clientes falsos: el FTPS imita a la P2S, que lista sin `modifiedAt`.
 function fakes({ videos = [], sinCarpeta = false } = {}) {
@@ -54,4 +56,30 @@ test('timelapse: en una tarjeta recién formateada, sin la carpeta todavía', as
   await start();
   sd.set('video_2026-12-15_10-43-46.mp4', 'primer video');
   assert.equal(String(await printer.timelapse()), 'primer video');
+});
+
+function fakeFfmpeg() {
+  const proc = new EventEmitter();
+  proc.stdout = new PassThrough();
+  proc.exitCode = null;
+  proc.kill = () => {};
+  return proc;
+}
+
+test('en vivo: un EPIPE del stdout de ffmpeg no tumba el agente y no se loguea', () => {
+  const { printer, warnings } = fakes();
+  const proc = fakeFfmpeg();
+  printer.startLive({ onFrame() {}, spawnImpl: () => proc });
+  // Sin listener de error en el stdout, esto lanzaría una excepción no capturada.
+  assert.doesNotThrow(() => proc.stdout.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })));
+  assert.deepEqual(warnings, []);
+});
+
+test('en vivo: un error de stdout que no es EPIPE sí se avisa', () => {
+  const { printer, warnings } = fakes();
+  const proc = fakeFfmpeg();
+  printer.startLive({ onFrame() {}, spawnImpl: () => proc });
+  proc.stdout.emit('error', Object.assign(new Error('disco lleno'), { code: 'ENOSPC' }));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /cámara en vivo: disco lleno/);
 });

@@ -222,6 +222,8 @@ export class BambuLanPrinter {
         finish(null);
       }, 30_000);
       proc.stdout?.on('data', (chunk) => chunks.push(chunk));
+      // Sin listener, un EPIPE del stdout (ffmpeg matado por stopSnapshot) tumba el proceso del agente.
+      proc.stdout?.on('error', (error) => this.warnStreamError('sin foto', error));
       proc.on('error', (error) => this.log.warn(`[bambu] sin foto: ${this.redact(error.message)}`));
       proc.on('exit', () => {
         if (this.snapshotProc === proc) this.snapshotProc = null;
@@ -275,11 +277,21 @@ export class BambuLanPrinter {
       if (code) this.log.warn(`[bambu] la cámara en vivo se cortó (${code})`);
     });
     if (!proc.stdout) return;
+    proc.stdout.on('error', (error) => this.warnStreamError('cámara en vivo', error));
     proc.stdout.on('data', jpegPipe((jpeg) => {
       lastFrameAt = Date.now();
       this.latestFrame = jpeg;
       onFrame(jpeg);
     }));
+  }
+
+  /**
+   * Error del stdout de ffmpeg. Un EPIPE es lo esperado cuando lo matamos a propósito (stopSnapshot/stopLive):
+   * no se loguea; cualquier otro sí, pero nunca sin listener.
+   */
+  warnStreamError(what, error) {
+    if (error?.code === 'EPIPE' || error?.code === 'ECONNRESET') return;
+    this.log.warn(`[bambu] ${what}: ${this.redact(error.message)}`);
   }
 
   stopLive() {
