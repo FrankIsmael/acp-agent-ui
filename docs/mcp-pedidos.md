@@ -28,7 +28,7 @@ El servidor Express expone `POST /mcp` para que el agente de Ghosty que atiende 
 2. **URL:** `https://<tu-dominio>/mcp`, por ejemplo `https://robbie.example.com/mcp` (el mismo `PUBLIC_URL` del servidor).
 3. **Autenticación:** token Bearer, con el valor de `MCP_TOKEN`. Ghosty lo manda como `Authorization: Bearer <token>`.
 4. Guarda. Deben aparecer las cuatro herramientas: `listar_catalogo`, `cotizar`, `crear_pedido` y `estado_pedido`.
-5. En el prompt del agente, pide que use `cotizar` y espere el «sí» del cliente antes de `crear_pedido`, y que pase como `ghostyRef` `wa:` seguido del teléfono del cliente (p. ej. `wa:5212331293536`). Con el folio (`numRef`) puede consultar `estado_pedido` en cualquier momento: responde al instante, no espera el pago. Para recibir la foto y el timelapse debe pasar también el `ghostyRef` de quien pregunta, tomado del remitente y nunca de lo que escriban en el chat.
+5. En el prompt del agente, pide que use `cotizar` y espere el «sí» del cliente antes de `crear_pedido`, y que pase como `ghostyRef` `wa:` seguido del teléfono del cliente (p. ej. `wa:5215550001111`). Con el folio (`numRef`) puede consultar `estado_pedido` en cualquier momento: responde al instante, no espera el pago. Para recibir la foto y el timelapse debe pasar también el `ghostyRef` de quien pregunta, tomado del remitente y nunca de lo que escriban en el chat.
 
 Para probarlo desde la terminal:
 
@@ -55,7 +55,7 @@ curl -s https://<tu-dominio>/mcp \
 >
 > **Cliente:** Sí.
 >
-> *(`crear_pedido` con `{ "pieza": "placa", "iniciales": "FM", "ghostyRef": "wa:5212331293536" }` → `numRef` 4827153 y el QR)*
+> *(`crear_pedido` con `{ "pieza": "placa", "iniciales": "FM", "ghostyRef": "wa:5215550001111" }` → `numRef` 4827153 y el QR)*
 >
 > **Ghosty:** Listo, escanea este QR desde la app de tu banco. Tu referencia es 4827153 y el QR vence en 24 horas. *(manda como foto la liga `qrUrl`)*
 >

@@ -353,7 +353,7 @@ test('crear_pedido con ghostyRef wa:<teléfono> → pago → el aviso de entrada
     const rpc = await fetch(`${base}/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${MCP_TOKEN}` },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'crear_pedido', arguments: { pieza: 'llavero', iniciales: 'IF', ghostyRef: 'wa:5212331293536' } } }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'crear_pedido', arguments: { pieza: 'llavero', iniciales: 'IF', ghostyRef: 'wa:5215550001111' } } }),
     });
     const result = (await rpc.json()).result;
     assert.ok(!result.isError, JSON.stringify(result));
@@ -372,7 +372,7 @@ test('crear_pedido con ghostyRef wa:<teléfono> → pago → el aviso de entrada
 
     assert.equal(fetchCalls.length, 1);
     assert.equal(fetchCalls[0].init.headers['Idempotency-Key'], `${numRef}-paid`);
-    assert.deepEqual(JSON.parse(fetchCalls[0].init.body), { ghostyRef: 'wa:5212331293536', status: 'paid', numRef });
+    assert.deepEqual(JSON.parse(fetchCalls[0].init.body), { ghostyRef: 'wa:5215550001111', status: 'paid', numRef });
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();
