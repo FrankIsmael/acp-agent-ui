@@ -5,7 +5,7 @@
 // sin limpieza larga de boquilla ni sonido. Se conservan referenciado, detección de placa, carga del AMS y línea de purga.
 // También usa capas de 0.28 mm.
 import { execFile } from 'node:child_process';
-import { access, copyFile, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,7 +93,41 @@ async function main([pieza, iniciales, out]) {
     ['--load-settings', `${files.machine};${files.process}`, '--load-filaments', files.filament, '--arrange', '1', '--orient', '0', '--slice', '0', '--outputdir', work, '--export-3mf', name, stl],
     { timeout: 4 * 60_000, maxBuffer: 16 * 1024 * 1024 },
   );
+  const pos = parsePiecePos(env.PRINT_PIECE_POS);
+  if (pos) await movePiece(join(work, name), pos, work, files);
   await copyFile(join(work, name), resolve(out));
+}
+
+/** «x,y» en mm sobre la cama (0,0 = esquina frontal izquierda). Vacío = la pieza queda donde la deja `--arrange`. */
+export function parsePiecePos(text) {
+  if (!text) return null;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$/.exec(text);
+  if (!m) throw new Error(`PRINT_PIECE_POS inválido: ${text} (se espera «x,y» en mm)`);
+  return [Number(m[1]), Number(m[2])];
+}
+
+/** Mueve la pieza dentro del .3mf ya laminado y lo vuelve a laminar sin reacomodar, para que el G-code salga en esa posición. */
+async function movePiece(file, [x, y], work, files) {
+  const dir = join(work, 'mover');
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir);
+  await run('unzip', ['-q', file, '-d', dir]);
+  const model = join(dir, '3D/3dmodel.model');
+  let xml = await readFile(model, 'utf8');
+  let moved = 0;
+  xml = xml.replace(/(<item\b[^>]*\btransform="(?:\S+ ){9})\S+ \S+( \S+")/, (_, a, b) => {
+    moved++;
+    return `${a}${x} ${y}${b}`;
+  });
+  if (!moved) throw new Error('no encontré la pieza en el .3mf para moverla');
+  await writeFile(model, xml);
+  const movido = join(work, 'movido.3mf');
+  await rm(movido, { force: true });
+  await run('zip', ['-q', '-r', movido, '.', '-x', '.*'], { cwd: dir });
+  await run(STUDIO, ['--arrange', '0', '--slice', '0', '--outputdir', work, '--export-3mf', basename(file), movido], {
+    timeout: 4 * 60_000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

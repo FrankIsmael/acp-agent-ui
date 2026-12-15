@@ -27,7 +27,7 @@ const amsTray = (() => {
 })();
 const printer = simulated
   ? new SimulatedPrinter({ ticks: Number(env.SIM_TICKS || 3) })
-  : new BambuLanPrinter({ ip: need('BAMBU_IP'), serial: need('BAMBU_SERIAL'), accessCode: need('BAMBU_ACCESS_CODE'), demo: env.PRINT_DEMO === 'on', amsTray });
+  : new BambuLanPrinter({ ip: need('BAMBU_IP'), serial: need('BAMBU_SERIAL'), accessCode: need('BAMBU_ACCESS_CODE'), demo: env.PRINT_DEMO === 'on', amsTray, frameEverySec: Number(env.PRINT_TIMELAPSE_EVERY_SEC ?? 2), cropBox: env.PRINT_TIMELAPSE_CROP || undefined });
 const models = simulated ? stubModels() : fileModels({ dir: env.PRINT_MODELS_DIR || './models', buildCmd: env.PRINT_BUILD_CMD });
 
 const stop = new AbortController();

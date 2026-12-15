@@ -1,5 +1,7 @@
-import { execFile } from 'node:child_process';
-import { basename } from 'node:path';
+import { execFile, spawn } from 'node:child_process';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 
 // Adaptador de la Bambu Lab P2S en modo «Solo LAN» + Modo Desarrollador:
@@ -28,9 +30,10 @@ async function listVideos(ftp) {
 }
 
 export class BambuLanPrinter {
-  constructor({ ip, serial, accessCode, mqttConnect, ftpFactory, startTimeoutMs = 90_000, now = Date.now, log = console, ffmpeg = 'ffmpeg', demo = false, amsTray }) {
+  constructor({ ip, serial, accessCode, mqttConnect, ftpFactory, startTimeoutMs = 90_000, now = Date.now, log = console, ffmpeg = 'ffmpeg', demo = false, amsTray, frameEverySec = 0, cropBox = '0.5:0.5:0.3:0.45' }) {
     if (!ip || !serial || !accessCode) throw new Error('faltan BAMBU_IP, BAMBU_SERIAL o BAMBU_ACCESS_CODE');
-    Object.assign(this, { ip, serial, accessCode, startTimeoutMs, now, log, ffmpeg, demo, amsTray });
+    Object.assign(this, { ip, serial, accessCode, startTimeoutMs, now, log, ffmpeg, demo, amsTray, frameEverySec, cropBox });
+    this.recording = null; // grabación propia: un cuadro cada `frameEverySec` s de la cámara
     this.mqttConnect = mqttConnect ?? (async (url, opts) => (await import('mqtt')).default.connect(url, opts));
     this.ftpFactory = ftpFactory ?? (async () => new (await import('basic-ftp')).Client());
     this.print = {}; // último estado reportado por la impresora (se va fusionando)
@@ -98,12 +101,62 @@ export class BambuLanPrinter {
       },
     };
     await new Promise((resolve, reject) => client.publish(`device/${this.serial}/request`, JSON.stringify(command), (error) => (error ? reject(error) : resolve())));
+    await this.startRecording();
     // La impresora tiene que pasar a preparar/imprimir; si no, no aceptó el trabajo.
     const deadline = this.now() + this.startTimeoutMs;
     while (!RUNNING.has(this.print.gcode_state)) {
       // Un FAILED de la impresión anterior puede seguir en sus reportes: sólo cuenta que pase a preparar/imprimir.
       if (this.now() > deadline) throw new Error('la impresora no respondió al enviar el trabajo');
       await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+
+  /**
+   * El timelapse de la impresora saca un cuadro por capa: una pieza chica dura ~1 s. Por eso se graba aparte:
+   * un cuadro de la cámara cada `frameEverySec` s, que luego se junta a 15 cuadros/s y se acerca a la pieza.
+   */
+  async startRecording() {
+    await this.stopRecording();
+    if (!this.frameEverySec) return;
+    try {
+      const dir = await mkdtemp(join(tmpdir(), 'timelapse-'));
+      const proc = spawn(this.ffmpeg, ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`, '-vf', `fps=1/${this.frameEverySec}`, '-q:v', '3', join(dir, 'f_%05d.jpg')], { stdio: 'ignore' });
+      proc.on('error', (error) => this.log.warn(`[bambu] no se pudo grabar el timelapse propio: ${error.message}`));
+      this.recording = { dir, proc };
+    } catch (error) {
+      this.log.warn(`[bambu] no se pudo grabar el timelapse propio: ${error.message}`);
+    }
+  }
+
+  /** Detiene la grabación y devuelve la carpeta con los cuadros (o null). */
+  async stopRecording() {
+    const rec = this.recording;
+    this.recording = null;
+    if (!rec) return null;
+    if (rec.proc.exitCode === null) {
+      await new Promise((resolve) => {
+        rec.proc.once('exit', resolve);
+        rec.proc.kill('SIGINT'); // ffmpeg cierra el último cuadro con SIGINT
+        setTimeout(() => (rec.proc.kill('SIGKILL'), resolve()), 5_000).unref();
+      });
+    }
+    return rec.dir;
+  }
+
+  /** Junta los cuadros en un mp4 acercado a la pieza; null si no hay suficientes. */
+  async encodeRecording(dir) {
+    try {
+      if ((await readdir(dir)).length < 8) return null;
+      const out = join(dir, 'timelapse.mp4');
+      const [cw, ch, cx, cy] = this.cropBox.split(':');
+      const crop = this.cropBox === 'full' ? '' : `crop=iw*${cw}:ih*${ch}:iw*${cx}:ih*${cy},`;
+      await run(this.ffmpeg, ['-loglevel', 'error', '-y', '-framerate', '15', '-i', join(dir, 'f_%05d.jpg'), '-vf', `${crop}scale=1280:-2,format=yuv420p`, '-c:v', 'libx264', '-crf', '23', '-movflags', '+faststart', out], { timeout: 120_000 });
+      return await readFile(out);
+    } catch (error) {
+      this.log.warn(`[bambu] no se pudo armar el timelapse propio: ${error.message}`);
+      return null;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   }
 
@@ -155,6 +208,12 @@ export class BambuLanPrinter {
    * Se compara por nombre: el FTPS de la P2S no da fechas utilizables (`modifiedAt` viene vacío) y su reloj no es el del agente.
    */
   async timelapse() {
+    const dir = await this.stopRecording();
+    if (dir) {
+      const own = await this.encodeRecording(dir);
+      if (own) return own;
+      this.log.warn('[bambu] timelapse propio insuficiente; se usa el de la impresora');
+    }
     if (!this.videosBefore) {
       this.log.warn('[bambu] sin timelapse: no se sabe qué videos había antes de imprimir');
       return null;
