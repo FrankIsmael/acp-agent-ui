@@ -76,14 +76,29 @@ async function uploadMedia({ api, printer, job, log }) {
   }
 }
 
-export async function runForever({ poll = 10_000, sleep = defaultSleep, signal, log = console, ...deps }) {
+/**
+ * `bedClear` se espera al arrancar y después de cada trabajo, antes de tomar otro: el agente no ve la cama
+ * y, sin eso, imprimiría encima de la pieza anterior. Mientras tanto los pedidos siguen en la cola.
+ */
+export async function runForever({ poll = 10_000, sleep = defaultSleep, signal, log = console, bedClear, ...deps }) {
+  let checkBed = Boolean(bedClear);
   while (!signal?.aborted) {
+    if (checkBed) {
+      try {
+        await bedClear();
+      } catch (error) {
+        if (signal?.aborted) break;
+        throw error; // sin confirmación no se imprime
+      }
+      checkBed = false;
+    }
     let job = null;
     try {
       job = await runOnce({ ...deps, sleep, log });
     } catch (error) {
       log.error(`[agente] no se pudo consultar la cola: ${error.message}`);
     }
-    if (!job) await sleep(poll);
+    if (job) checkBed = Boolean(bedClear);
+    else await sleep(poll);
   }
 }

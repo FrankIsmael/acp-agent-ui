@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runOnce } from '../src/agent.mjs';
+import { runForever, runOnce } from '../src/agent.mjs';
 import { BambuLanPrinter, parseAmsTray } from '../src/bambu-lan.mjs';
 import { stubModels } from '../src/models.mjs';
 import { SimulatedPrinter } from '../src/simulator.mjs';
@@ -172,4 +172,28 @@ test('Bambu LAN: el modo demo no nivela y sube la velocidad una sola vez, ya imp
   assert.equal(sent[0].use_ams, false);
   assert.equal(sent[0].ams_mapping, undefined);
   assert.deepEqual(sent.slice(1).map((c) => [c.command, c.param]), [['print_speed', '3']]);
+});
+
+test('cama: no toma ningún trabajo sin confirmación, ni al arrancar ni después de imprimir', async () => {
+  const api = fakeApi();
+  const next = api.next;
+  api.next = async () => (api.calls.push(['next']), next());
+  const stop = new AbortController();
+  let asked = 0;
+  await runForever({
+    api,
+    printer: new SimulatedPrinter({ ticks: 1 }),
+    models: stubModels(),
+    log: quiet,
+    signal: stop.signal,
+    sleep: async () => {},
+    bedClear: async () => {
+      api.calls.push(['cama']);
+      if (++asked === 2) {
+        stop.abort();
+        throw new Error('cancelado');
+      }
+    },
+  });
+  assert.deepEqual(api.calls.map((c) => c[0]), ['cama', 'next', 'report', 'upload', 'upload', 'report', 'cama']);
 });

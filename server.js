@@ -10,6 +10,7 @@ import compression from 'compression';
 import express from 'express';
 import morgan from 'morgan';
 import { peyDb } from './server/pey-db.mjs';
+import { bedRouter } from './server/print-bed.mjs';
 import { parseAgentTokens, printRouter } from './server/print-jobs.mjs';
 import { simulatorAgent, simulatorEnabled, startSimulator } from './server/print-sim.mjs';
 import { notifierFromEnv } from './server/ghosty-hook.mjs';
@@ -113,6 +114,8 @@ const print = printRouter({
   simulatedAgents: simAgent ? [simAgent.name] : [],
 });
 app.use(print);
+// «Cama libre» desde el celular (página /cama, con PRINT_OWNER_KEY).
+app.use(bedRouter({ agentTokens: parseAgentTokens(process.env.PRINT_AGENT_TOKENS), notify }));
 setInterval(() => void print.sweep(), 60_000).unref();
 
 // Express 5 ya no acepta "*" como ruta (path-to-regexp 8 exige nombre en el
