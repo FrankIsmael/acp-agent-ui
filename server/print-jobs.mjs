@@ -140,7 +140,14 @@ export function printRouter({
       void tell(
         job,
         estado === 'terminado' ? readyMessage(job, links, { simulado }) : errorMessage(job),
-        { tipo: estado, folio: job.num_ref, pieza: job.pieza, ligas: estado === 'terminado' ? Object.values(links).filter(Boolean) : [], simulado },
+        {
+          tipo: estado,
+          folio: job.num_ref,
+          pieza: job.pieza,
+          simulado,
+          ...(estado === 'terminado' && links.foto ? { fotoUrl: links.foto } : {}),
+          ...(estado === 'terminado' && links.timelapse ? { timelapseUrl: links.timelapse } : {}),
+        },
       );
     }
     res.json(publicJob(result.job));

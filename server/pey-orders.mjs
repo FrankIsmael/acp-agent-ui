@@ -142,41 +142,6 @@ export function peyClient({ apiKey, fetchImpl = fetch, baseUrl = PEY_API }) {
 }
 
 /**
- * Aviso al cliente en Ghosty: un turno de partner a su conversación (`groupId` = ghostyRef).
- * En producción firma con la llave de partner; en la vista previa usa GHOSTY_PREVIEW_TOKEN.
- */
-export function ghostyNotifier({
-  url = process.env.GHOSTY_NOTIFY_URL || 'https://www.ghosty.studio/api/v2/partner/turns',
-  keyId = process.env.GHOSTY_PARTNER_KEY,
-  secret = process.env.GHOSTY_PARTNER_KEY_SECRET,
-  previewToken = process.env.GHOSTY_PREVIEW_TOKEN,
-  externalId = process.env.GHOSTY_TENANT_ID || 'pey',
-  fetchImpl = fetch,
-} = {}) {
-  return async ({ ghostyRef, text }) => {
-    const raw = JSON.stringify({ externalId, groupId: ghostyRef, text });
-    const ts = String(Math.floor(Date.now() / 1000));
-    // Vista previa de Ghosty: sin llave de partner, la caja trae su propia identidad.
-    const token = !keyId && previewToken;
-    if (!token && !(keyId && secret)) throw new Error('falta GHOSTY_PARTNER_KEY para avisar en Ghosty');
-    const auth = token
-      ? { Authorization: `Bearer ${token}` }
-      : {
-          'X-Ghosty-Key': keyId,
-          'X-Ghosty-Ts': ts,
-          'X-Ghosty-Sig': createHmac('sha256', secret).update(`${ts}.${keyId}.${raw}`).digest('hex'),
-        };
-    const response = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...auth },
-      body: raw,
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error(`Ghosty respondió ${response.status}`);
-  };
-}
-
-/**
  * Límite por IP en ventana deslizante (en memoria: basta con una sola instancia). Responde 429
  * con Retry-After al pasarse; cuenta también los intentos inválidos.
  */

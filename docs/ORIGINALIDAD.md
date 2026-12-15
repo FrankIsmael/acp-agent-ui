@@ -27,7 +27,7 @@ Todo lo que entra a `main` desde el corte (historial de `main`, commits del 10 a
 - **Impresión en la P2S (PR #5 y #17):** cola `print_jobs` (`server/print-jobs.mjs`), rutas del agente de impresión, agente Node (`print-agent/`) con adaptador LAN de Bambu y simulador. Hay dos simuladores distintos: el del servidor (`PRINT_SIMULATOR=on`, `server/print-sim.mjs`; opt-in, PR #18) y el del agente de impresión (`PRINTER=sim`, valor por defecto en `print-agent/src/index.mjs`).
 - **Logs de verificación** de pago confirmado, aviso enviado y estados del trabajo de impresión.
 - **Pedido y pago por la web** (`/pedido`, respaldo si WhatsApp no está disponible; PR #16).
-- **Avisos de pago e impresión** al chat de WhatsApp del cliente (issue #22, PR #25; `server/ghosty-board.mjs`). El envío por WhatsApp Business solo aplica con `GHOSTY_NOTIFY_MODE=board-reply`; por defecto se usa un turno de partner de la API de Ghosty.
+- **Avisos de pago e impresión** al chat de WhatsApp del cliente (issue #22; `server/ghosty-hook.mjs`). Salen por el «aviso de entrada» de Ghosty (`GHOSTY_INBOUND_HOOK_URL`), que reemplazó al turno de partner y al reply del tablero con OAuth2.
 - **Herramientas MCP de pedidos** para que el agente de WhatsApp pida, cotice y cobre (`server/pedidos-mcp.mjs`, PR #20, hechas a mano, sin SDK de MCP).
 - **QR de Pey con expiración de 24 h** (#27).
 - **Evitar segundo pago:** ocultar el QR de un pedido pagado y no reenviarlo (#28, PR #29).
@@ -57,7 +57,7 @@ Esos trailers solo prueban lo que cada commit declara; no afirmamos más modelos
   - `ffmpeg` (LGPL-2.1-or-later; algunas partes opcionales son GPL, según cómo se compile): foto y timelapse, lo invoca `print-agent/src/bambu-lan.mjs`.
   - OpenSCAD (GPL-2.0-or-later, con excepción para CGAL): modelo `print-agent/models/llavero.scad`.
   - Bambu Studio CLI (AGPL-3.0): laminado, descrito como siguiente paso en `docs/impresion-p2s.md`.
-- **WhatsApp Business (WABA) vía la API de Ghosty** (`/api/v2/partner/turns`, OAuth2, `/board/.../reply`): canal de mensajes con los clientes. No somos una integración oficial de WhatsApp Business.
+- **WhatsApp Business (WABA) vía la API de Ghosty** (avisos de entrada: `/api/hooks/in/…`): canal de mensajes con los clientes. No somos una integración oficial de WhatsApp Business.
 - **`ghosty-dev`** (`gate.mjs`, `evidence.mjs`, skill y agente revisor en `.github/` y `.agents/`): herramientas de flujo de desarrollo de Ghosty, generadas por `ghosty-dev init` en el commit de corte.
 - **EasyBits (Ghosty Lite / microVM):** hospedaje del agente y del sandbox. Ver `README.md`.
 - **instabox** (`api.instabox.sh`): proveedor alternativo de cajas para el agente (`app/.server/agent-box.ts`); requiere llave propia.
