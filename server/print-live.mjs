@@ -7,12 +7,16 @@ import { bearerOk } from './pey-orders.mjs';
 // cuadros, la sesión se apaga sola y no se conserva el último.
 
 const STALE_MS = 8_000;
+const MAX_VIEWERS = 50;
+const MAX_BUFFERED_BYTES = 1024 * 1024;
 
 export function liveRouter({
   agentTokens,
   ownerKey = process.env.PRINT_OWNER_KEY,
   now = Date.now,
   staleMs = STALE_MS,
+  maxViewers = MAX_VIEWERS,
+  maxBufferedBytes = MAX_BUFFERED_BYTES,
   log = console,
 }) {
   const router = express.Router();
@@ -48,6 +52,25 @@ export function liveRouter({
     res.write(jpeg);
     res.write('\r\n');
   };
+  const dropViewer = (viewer) => {
+    viewers.delete(viewer);
+    if (!viewer.destroyed) viewer.destroy();
+  };
+  // Un cliente que no lee hace que write() devuelva false y Node guarde cada cuadro
+  // siguiente. Se salta ese cuadro; si el buffer ya pasó ~1 MB, se cierra la conexión.
+  const pushFrame = (viewer, jpeg) => {
+    if (viewer.destroyed || viewer.writableEnded) {
+      viewers.delete(viewer);
+      return;
+    }
+    if (viewer.writableLength > maxBufferedBytes) {
+      dropViewer(viewer);
+      return;
+    }
+    if (viewer.writableNeedDrain) return;
+    writeFrame(viewer, jpeg);
+    if (!viewer.destroyed && viewer.writableLength > maxBufferedBytes) dropViewer(viewer);
+  };
   const setDesired = (on) => {
     desired = on;
     if (!on) {
@@ -58,6 +81,12 @@ export function liveRouter({
   };
 
   router.expire = expire;
+  router.viewerCount = () => viewers.size;
+  router.bufferedBytes = () => {
+    let total = 0;
+    for (const viewer of viewers) total += viewer.writableLength;
+    return total;
+  };
 
   router.post('/api/agent/en-vivo', asAgent, express.json({ limit: '1kb' }), (req, res) => {
     if (typeof req.body?.on !== 'boolean') return res.status(400).json({ error: 'on debe ser boolean' });
@@ -78,7 +107,7 @@ export function liveRouter({
     }
     frame = req.body;
     lastFrameAt = now();
-    for (const viewer of viewers) writeFrame(viewer, frame);
+    for (const viewer of viewers) pushFrame(viewer, frame);
     res.json({ ok: true });
   });
 
@@ -99,9 +128,19 @@ export function liveRouter({
     res.json({ live: fresh() });
   });
 
+  router.get('/api/en-vivo/frame', (req, res) => {
+    expire();
+    if (!fresh()) return res.status(404).json({ error: 'fuera de aire' });
+    res.set('Cache-Control', 'no-store').type('image/jpeg').send(frame);
+  });
+
   router.get('/api/en-vivo/stream', (req, res) => {
     expire();
     if (!fresh()) return res.status(404).json({ error: 'fuera de aire' });
+    for (const viewer of viewers) {
+      if (viewer.destroyed || viewer.writableEnded) viewers.delete(viewer);
+    }
+    if (viewers.size >= maxViewers) return res.status(503).json({ error: 'demasiados espectadores' });
     res.writeHead(200, {
       'Content-Type': 'multipart/x-mixed-replace; boundary=frame',
       'Cache-Control': 'no-store, no-transform',
@@ -109,9 +148,11 @@ export function liveRouter({
       'X-Accel-Buffering': 'no',
       'X-Content-Type-Options': 'nosniff',
     });
-    writeFrame(res, frame);
     viewers.add(res);
-    req.on('close', () => viewers.delete(res));
+    const detach = () => viewers.delete(res);
+    req.on('close', detach);
+    res.on('error', detach);
+    pushFrame(res, frame);
   });
 
   router.get('/en-vivo/control', (_req, res) => {
@@ -172,31 +213,51 @@ const PUBLIC_PAGE = `<!doctype html>
 <script>
   const picture = document.getElementById('picture');
   const offAir = document.getElementById('off-air');
+  let live = false;
+  let painting = false;
   const drop = () => {
+    live = false;
     if (picture.getAttribute('src')) picture.removeAttribute('src');
     picture.hidden = true;
     offAir.hidden = false;
   };
-  picture.addEventListener('error', drop);
-  async function tick() {
+  async function status() {
     try {
       const response = await fetch('/api/en-vivo', { cache: 'no-store' });
       const body = await response.json();
-      if (!response.ok || !body.live) {
-        drop();
-        return;
-      }
-      offAir.hidden = true;
-      picture.hidden = false;
-      if (!picture.getAttribute('src')) picture.src = '/api/en-vivo/stream?t=' + Date.now();
+      if (!response.ok || !body.live) drop();
+      else live = true;
     } catch {
       drop();
     }
   }
+  async function paint() {
+    if (!live || painting) return;
+    painting = true;
+    try {
+      const response = await fetch('/api/en-vivo/frame?t=' + Date.now(), { cache: 'no-store' });
+      if (!response.ok) {
+        drop();
+        return;
+      }
+      const blob = await response.blob();
+      const next = URL.createObjectURL(blob);
+      const previous = picture.src;
+      picture.src = next;
+      if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
+      picture.hidden = false;
+      offAir.hidden = true;
+    } catch {
+      drop();
+    } finally {
+      painting = false;
+    }
+  }
   (async function loop() {
-    await tick();
+    await status();
     setTimeout(loop, 2000);
   })();
+  setInterval(paint, 200);
 </script>
 </body>
 </html>`;

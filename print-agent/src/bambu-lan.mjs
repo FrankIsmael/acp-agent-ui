@@ -196,19 +196,50 @@ export class BambuLanPrinter {
     throw new Error(`estado inesperado de la impresora: ${state ?? 'sin datos'}`);
   }
 
-  /** Un cuadro de la cámara (RTSP de la P2S) con ffmpeg; null si no se puede. */
+  /**
+   * Un cuadro de la cámara. Si ya hay transmisión, se reusa ese cuadro: la P2S sólo atiende
+   * un cliente RTSP y un segundo ffmpeg deja el video congelado.
+   */
   async photo() {
-    try {
-      const { stdout } = await run(
-        this.ffmpeg,
-        ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', this.rtspUrl(), '-frames:v', '1', '-f', 'image2', '-c:v', 'mjpeg', '-'],
-        { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
-      );
-      return stdout.length ? stdout : null;
-    } catch (error) {
-      this.log.warn(`[bambu] sin foto: ${this.redact(error.message)}`);
-      return null;
-    }
+    if (this.liveOn()) return this.latestLiveFrame();
+    this.stopSnapshot();
+    return await new Promise((resolve) => {
+      const chunks = [];
+      let settled = false;
+      const finish = (frame) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(frame?.length ? frame : null);
+      };
+      const proc = spawn(this.ffmpeg, [
+        '-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', this.rtspUrl(),
+        '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', '-',
+      ], { stdio: ['ignore', 'pipe', 'ignore'] });
+      this.snapshotProc = proc;
+      const timer = setTimeout(() => {
+        this.stopSnapshot();
+        finish(null);
+      }, 30_000);
+      proc.stdout?.on('data', (chunk) => chunks.push(chunk));
+      proc.on('error', (error) => this.log.warn(`[bambu] sin foto: ${this.redact(error.message)}`));
+      proc.on('exit', () => {
+        if (this.snapshotProc === proc) this.snapshotProc = null;
+        finish(this.liveOn() ? null : Buffer.concat(chunks));
+      });
+    });
+  }
+
+  latestLiveFrame() {
+    return this.latestFrame ? Buffer.from(this.latestFrame) : null;
+  }
+
+  stopSnapshot() {
+    const proc = this.snapshotProc;
+    this.snapshotProc = null;
+    if (!proc || proc.killed || proc.exitCode !== null) return;
+    proc.killed = true;
+    proc.kill('SIGKILL');
   }
 
   /**
@@ -217,22 +248,44 @@ export class BambuLanPrinter {
    */
   startLive({ onFrame, spawnImpl = spawn }) {
     this.stopLive();
+    this.stopSnapshot();
     const proc = spawnImpl(this.ffmpeg, [
-      '-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', this.rtspUrl(),
-      '-an', '-vf', 'fps=5,scale=960:-2', '-q:v', '6', '-f', 'image2pipe', '-c:v', 'mjpeg', '-',
+      '-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0',
+      '-fflags', 'nobuffer', '-flags', 'low_delay', '-use_wallclock_as_timestamps', '1',
+      '-i', this.rtspUrl(),
+      '-an', '-vf', 'scale=960:-2', '-r', '5', '-q:v', '6', '-f', 'image2pipe', '-c:v', 'mjpeg', '-',
     ], { stdio: ['ignore', 'pipe', 'ignore'] });
     this.liveProc = proc;
+    let lastFrameAt = Date.now();
+    const stall = setInterval(() => {
+      if (this.liveProc !== proc) {
+        clearInterval(stall);
+        return;
+      }
+      if (Date.now() - lastFrameAt < 4_000) return;
+      this.log.warn('[bambu] la cámara en vivo se quedó sin cuadros; se reabre');
+      proc.kill('SIGKILL');
+    }, 1_000);
+    stall.unref?.();
     proc.on('error', (error) => this.log.warn(`[bambu] cámara en vivo: ${this.redact(error.message)}`));
-    proc.on('exit', () => {
+    proc.on('exit', (code, signal) => {
+      clearInterval(stall);
       if (this.liveProc === proc) this.liveProc = null;
+      if (signal === 'SIGKILL') return;
+      if (code) this.log.warn(`[bambu] la cámara en vivo se cortó (${code})`);
     });
     if (!proc.stdout) return;
-    proc.stdout.on('data', jpegPipe(onFrame));
+    proc.stdout.on('data', jpegPipe((jpeg) => {
+      lastFrameAt = Date.now();
+      this.latestFrame = jpeg;
+      onFrame(jpeg);
+    }));
   }
 
   stopLive() {
     const proc = this.liveProc;
     this.liveProc = null;
+    this.latestFrame = null;
     if (!proc || proc.killed || proc.exitCode !== null) return;
     proc.killed = true;
     proc.kill('SIGKILL');

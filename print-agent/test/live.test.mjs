@@ -134,6 +134,7 @@ test('ffmpeg en vivo entrega MJPEG y corte mata el proceso sin registrar el cód
     },
   });
   assert.ok(args.includes('image2pipe'));
+  assert.ok(args.includes('-use_wallclock_as_timestamps'));
   assert.ok(args.some((part) => part.includes('rtsps://bblp:codigo@10.0.0.1:322/streaming/live/1')));
   const jpeg = Buffer.from([0xff, 0xd8, 0x00, 0xff, 0xd9]);
   stdout.write(jpeg.subarray(0, 3));
@@ -146,4 +147,33 @@ test('ffmpeg en vivo entrega MJPEG y corte mata el proceso sin registrar el cód
   printer.stopLive();
   assert.equal(killed, true);
   assert.equal(printer.liveOn(), false);
+});
+
+test('la foto de la cama no abre otro RTSP mientras la cámara está en vivo', async () => {
+  let spawns = 0;
+  const printer = new BambuLanPrinter({
+    ip: '10.0.0.1',
+    serial: 'SERIE',
+    accessCode: 'codigo',
+    log: quiet,
+    mqttConnect: async () => { throw new Error('no'); },
+    ftpFactory: async () => { throw new Error('no'); },
+  });
+  const proc = new EventEmitter();
+  proc.stdout = new PassThrough();
+  proc.exitCode = null;
+  proc.kill = () => { proc.killed = true; proc.exitCode = 0; };
+  printer.startLive({
+    onFrame() {},
+    spawnImpl() {
+      spawns += 1;
+      return proc;
+    },
+  });
+  const jpeg = Buffer.from([0xff, 0xd8, 0x00, 0xff, 0xd9]);
+  proc.stdout.write(jpeg);
+  const photo = await printer.photo();
+  assert.equal(spawns, 1);
+  assert.ok(photo.equals(jpeg));
+  printer.stopLive();
 });
