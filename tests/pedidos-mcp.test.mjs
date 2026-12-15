@@ -301,17 +301,16 @@ test('ninguna herramienta marca pagado ni encola impresión, aunque se lo pidan 
   }
 });
 
-test('crear_pedido con ghostyRef wa:<teléfono> → pago → el aviso board-reply va a esa conversación del tablero', async () => {
-  const { notifierFromEnv } = await import('../server/ghosty-board.mjs');
+test('crear_pedido con ghostyRef wa:<teléfono> → pago → el aviso de entrada lleva ese ghostyRef y el folio', async () => {
+  const { notifierFromEnv } = await import('../server/ghosty-hook.mjs');
   const db = new PeyDb(':memory:');
   const fetchCalls = [];
   const fetchImpl = async (url, init) => {
     fetchCalls.push({ url: String(url), init });
-    const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    return String(url).includes('/oauth2/token') ? json({ access_token: 'at-1', refresh_token: 'rt-1', expires_in: 3600 }) : json({ ok: true });
+    return new Response(JSON.stringify({ event: { id: 'evt_1' } }), { status: 202, headers: { 'Content-Type': 'application/json' } });
   };
-  const env = { GHOSTY_NOTIFY_MODE: 'board-reply', GHOSTY_AGENT_ID: 'agente-ghosty', GHOSTY_OAUTH_CLIENT_ID: 'cid', GHOSTY_OAUTH_REFRESH_TOKEN: 'rt-0' };
-  const notify = notifierFromEnv({ env, db: () => db, fetchImpl, log: quiet });
+  const env = { GHOSTY_INBOUND_HOOK_URL: 'https://hooks.example/api/hooks/in/ghk_x' };
+  const notify = notifierFromEnv({ env, fetchImpl, log: quiet });
   const pey = {
     async createQr() {
       return { id: 'qr1', qrString: '{"TYP":20}', qrImage: QR_PNG };
@@ -349,12 +348,9 @@ test('crear_pedido con ghostyRef wa:<teléfono> → pago → el aviso board-repl
     assert.equal(res.status, 200);
     await new Promise((r) => setTimeout(r, 100));
 
-    const replies = fetchCalls.filter((c) => c.url.endsWith('/reply'));
-    assert.equal(replies.length, 1);
-    assert.equal(replies[0].url, 'https://www.ghosty.studio/api/v2/agents/agente-ghosty/board/conversations/wa%3A5212331293536/reply');
-    assert.equal(replies[0].init.headers.Authorization, 'Bearer at-1');
-    const { directive } = JSON.parse(replies[0].init.body);
-    assert.ok(directive.includes(numRef), directive);
+    assert.equal(fetchCalls.length, 1);
+    assert.equal(fetchCalls[0].init.headers['Idempotency-Key'], `${numRef}-paid`);
+    assert.deepEqual(JSON.parse(fetchCalls[0].init.body), { ghostyRef: 'wa:5212331293536', status: 'paid', numRef });
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();

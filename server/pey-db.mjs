@@ -58,12 +58,6 @@ export class PeyDb {
         timelapse_path TEXT
       );
       CREATE INDEX IF NOT EXISTS print_jobs_queue ON print_jobs (estado, claimed_at, created_at);
-      -- Refresh token de OAuth2 de Ghosty (rota en cada uso): vive aquí, nunca en el repo ni en logs.
-      CREATE TABLE IF NOT EXISTS ghosty_oauth (
-        name TEXT PRIMARY KEY,
-        refresh_token TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
     `);
     // Bases creadas antes de qr_string (#34): se agrega la columna una sola vez.
     const hasQrString = this.db.prepare("SELECT 1 FROM pragma_table_info('pey_orders') WHERE name = 'qr_string'").get();
@@ -264,20 +258,6 @@ export class PeyDb {
 
   markJobNotified(numRef, now = Date.now()) {
     this.db.prepare('UPDATE print_jobs SET notified_at = ? WHERE num_ref = ?').run(now, numRef);
-  }
-
-  // ── OAuth2 de Ghosty ────────────────────────────────────────────────────────────
-
-  ghostyRefreshToken() {
-    return this.db.prepare("SELECT refresh_token FROM ghosty_oauth WHERE name = 'default'").get()?.refresh_token;
-  }
-
-  saveGhostyRefreshToken(token, now = Date.now()) {
-    this.db
-      .prepare(
-        "INSERT INTO ghosty_oauth (name, refresh_token, updated_at) VALUES ('default', ?, ?) ON CONFLICT (name) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at",
-      )
-      .run(token, now);
   }
 
   close() {

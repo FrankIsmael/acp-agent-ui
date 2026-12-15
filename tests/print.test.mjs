@@ -286,7 +286,7 @@ test('el reporte final del agente responde sin esperar el aviso al cliente (segu
   ]);
   assert.equal(done.status, 200);
   assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0].aviso, { tipo: 'terminado', folio: numRef, pieza: 'llavero', ligas: [], simulado: false });
+  assert.deepEqual(sent[0].aviso, { tipo: 'terminado', folio: numRef, pieza: 'llavero', simulado: false });
   await t.close();
 });
 

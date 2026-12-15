@@ -12,7 +12,7 @@ import morgan from 'morgan';
 import { peyDb } from './server/pey-db.mjs';
 import { parseAgentTokens, printRouter } from './server/print-jobs.mjs';
 import { simulatorAgent, simulatorEnabled, startSimulator } from './server/print-sim.mjs';
-import { notifierFromEnv } from './server/ghosty-board.mjs';
+import { notifierFromEnv } from './server/ghosty-hook.mjs';
 import { peyClient, peyRouter } from './server/pey-orders.mjs';
 import { pedidosMcpRouter } from './server/pedidos-mcp.mjs';
 
@@ -75,9 +75,9 @@ app.get('/healthz', (_request, response) => {
 });
 app.use(morgan('tiny'));
 
-// Aviso al cliente: GHOSTY_NOTIFY_MODE=board-reply le contesta en su WhatsApp Business (OAuth2,
-// docs/avisos-whatsapp.md); sin él, turno de partner como siempre.
-const notify = notifierFromEnv({ db: peyDb });
+// Aviso al cliente en su chat de WhatsApp: llama al «aviso de entrada» de Ghosty (GHOSTY_INBOUND_HOOK_URL,
+// docs/avisos-whatsapp.md). Sin la liga el aviso falla en el log y el pedido sigue igual.
+const notify = notifierFromEnv();
 
 // Cobro CoDi con Pey (POST /api/pedidos y el webhook firmado). Sin PEY_API_KEY ni
 // PEDIDOS_TOKEN los pedidos responden 503; sin PEY_WEBHOOK_SECRET el webhook, 401.
