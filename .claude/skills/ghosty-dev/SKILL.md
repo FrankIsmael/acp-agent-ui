@@ -68,7 +68,7 @@ ghosty-dev preview --wait --json   # la vista previa del PR de tu rama: espera a
   en qué archivos. Nunca abras un PR «no mergear» para eso. Cada preview trae una franja «PR #n · commit · repo».
 - **Entrar con sesión como agente**: `ghosty-dev preview <pr> --login [--path /x]` → liga de UN solo uso con la identidad
   de servicio (síguela con `curl -sL -c jar`; generarla no la gasta, abrirla sí).
-- **Login en previews: UNA receta completa** (AGENTS.md, «Login en previews»), entera y una vez en main: verificar
+- **Login en previews: UNA receta completa** (`references/recipes.md`, «Login en previews»), entera y una vez en main: verificar
   `X-Ghosty-Identity` (JWKS en `GS_PREVIEW_IDENTITY_JWKS_URL`) y entrar como usuario de prueba sembrado en la base
   desechable de la preview · logout que deja la marca `preview_logged_out=1` (el header llega en cada petición; sin
   marca se reabre) · «Entrar con Ghosty» que la borra · `enterFromGhosty()` (401 limpio) sin identidad ni llaves ·
@@ -77,7 +77,7 @@ ghosty-dev preview --wait --json   # la vista previa del PR de tu rama: espera a
   se reabra, volver a entrar y la pantalla sin identidad, un renglón por paso. No edites el cliente OAuth de producción.
 - **API de partner en previews sin llaves**: la vista previa trae `GHOSTY_PREVIEW_TOKEN` (identidad de la caja) y la API
   de partner de Ghosty lo acepta como `Authorization: Bearer` (sólo pruebas). Nunca copies la llave de partner: receta de
-  3 líneas en AGENTS.md («API de partner en previews»); `doctor` la sugiere.
+  3 líneas en `references/recipes.md` («API de partner en previews»); `doctor` la sugiere.
 - **Agente de partner** (crear o cambiar el que contesta en la app): prompt versionado en `ghosty/agents/<slug>.md` y
   `ghosty partner agent apply --agent <slug> --prompt-file ghosty/agents/<slug>.md --mcp <url de prod> [--dry-run]`
   (CLI `@ghostystudio/cli` ≥ 0.116, llave de partner del env, nunca pegada); `partner agent ls|get` para mirar. Si el
