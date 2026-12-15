@@ -50,6 +50,7 @@ export async function runOnce({
     log.log(`[agente] trabajo ${job.numRef} reportado terminado`);
   } catch (error) {
     log.error(`[agente] trabajo ${job.numRef} en error: ${error.message}`);
+    await printer.discardRecording?.().catch(() => {}); // si la grabación propia quedó abierta, ffmpeg seguiría corriendo
     await api.report(job.numRef, 'error', error.message).catch((reportError) => {
       // Si el servidor no se entera, él mismo marca error cuando el agente deja de reportar.
       log.error(`[agente] no se pudo reportar el error de ${job.numRef}: ${reportError.message}`);
