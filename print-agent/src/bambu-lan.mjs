@@ -17,6 +17,16 @@ export function parseAmsTray(raw) {
   return Number(raw);
 }
 
+/** Los .mp4 de /timelapse; lista vacía si la carpeta aún no existe (tarjeta recién formateada). */
+async function listVideos(ftp) {
+  try {
+    return (await ftp.list('/timelapse')).filter((f) => f.name.endsWith('.mp4'));
+  } catch (error) {
+    if (error.code === 550) return [];
+    throw error;
+  }
+}
+
 export class BambuLanPrinter {
   constructor({ ip, serial, accessCode, mqttConnect, ftpFactory, startTimeoutMs = 90_000, now = Date.now, log = console, ffmpeg = 'ffmpeg', demo = false, amsTray }) {
     if (!ip || !serial || !accessCode) throw new Error('faltan BAMBU_IP, BAMBU_SERIAL o BAMBU_ACCESS_CODE');
@@ -25,7 +35,7 @@ export class BambuLanPrinter {
     this.ftpFactory = ftpFactory ?? (async () => new (await import('basic-ftp')).Client());
     this.print = {}; // último estado reportado por la impresora (se va fusionando)
     this.client = null;
-    this.startedAt = 0;
+    this.videosBefore = null; // timelapses que ya había al arrancar la impresión
   }
 
   async connect() {
@@ -49,14 +59,15 @@ export class BambuLanPrinter {
     return client;
   }
 
+  /** Sube el .3mf y, en la misma sesión, anota qué timelapses había antes de imprimir. */
   async uploadFile(file) {
-    const ftp = await this.ftpFactory();
-    try {
-      await ftp.access({ host: this.ip, port: 990, user: 'bblp', password: this.accessCode, secure: 'implicit', secureOptions: { host: this.ip, rejectUnauthorized: false } });
+    await this.withFtp(async (ftp) => {
+      this.videosBefore = await listVideos(ftp).then((files) => new Set(files.map((f) => f.name)), (error) => {
+        this.log.warn(`[bambu] no se pudo listar /timelapse: ${error.message}`);
+        return null;
+      });
       await ftp.uploadFrom(file, basename(file));
-    } finally {
-      ftp.close();
-    }
+    });
     return basename(file);
   }
 
@@ -64,7 +75,6 @@ export class BambuLanPrinter {
     const client = await this.connect();
     const remote = await this.uploadFile(model.file);
     this.print = { gcode_state: undefined };
-    this.startedAt = this.now();
     this.speedPending = this.demo;
     this.sawLayerZero = false;
     const command = {
@@ -129,23 +139,41 @@ export class BambuLanPrinter {
     }
   }
 
-  /** El timelapse más reciente de /timelapse en la tarjeta SD (FTPS); null si no hay uno posterior al inicio. */
-  async timelapse() {
+  /** Abre FTPS, corre `use(ftp)` y cierra. */
+  async withFtp(use) {
     const ftp = await this.ftpFactory();
     try {
       await ftp.access({ host: this.ip, port: 990, user: 'bblp', password: this.accessCode, secure: 'implicit', secureOptions: { host: this.ip, rejectUnauthorized: false } });
-      const files = (await ftp.list('/timelapse')).filter((f) => f.name.endsWith('.mp4') && (f.modifiedAt?.getTime() ?? 0) >= this.startedAt - 60_000);
-      const latest = files.sort((a, b) => b.modifiedAt - a.modifiedAt)[0];
-      if (!latest) return null;
+      return await use(ftp);
+    } finally {
+      ftp.close();
+    }
+  }
+
+  /**
+   * El timelapse que apareció en /timelapse desde que arrancó la impresión; null si no hay.
+   * Se compara por nombre: el FTPS de la P2S no da fechas utilizables (`modifiedAt` viene vacío) y su reloj no es el del agente.
+   */
+  async timelapse() {
+    if (!this.videosBefore) {
+      this.log.warn('[bambu] sin timelapse: no se sabe qué videos había antes de imprimir');
+      return null;
+    }
+    try {
+      const nuevos = (await this.withFtp(listVideos)).filter((f) => !this.videosBefore.has(f.name));
+      // El nombre lleva fecha y hora (video_AAAA-MM-DD_HH-MM-SS.mp4): el último en orden es el más reciente.
+      const latest = nuevos.sort((a, b) => a.name.localeCompare(b.name)).at(-1);
+      if (!latest) {
+        this.log.warn('[bambu] sin timelapse: no apareció un video nuevo en /timelapse');
+        return null;
+      }
       const chunks = [];
       const { Writable } = await import('node:stream');
-      await ftp.downloadTo(new Writable({ write: (chunk, _e, done) => (chunks.push(chunk), done()) }), `/timelapse/${latest.name}`);
+      await this.withFtp((ftp) => ftp.downloadTo(new Writable({ write: (chunk, _e, done) => (chunks.push(chunk), done()) }), `/timelapse/${latest.name}`));
       return Buffer.concat(chunks);
     } catch (error) {
       this.log.warn(`[bambu] sin timelapse: ${error.message}`);
       return null;
-    } finally {
-      ftp.close();
     }
   }
 

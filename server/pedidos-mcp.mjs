@@ -1,5 +1,6 @@
 import express from 'express';
 import { bearerOk, isWebRef, orderService, PIEZAS, validateOrder } from './pey-orders.mjs';
+import { mediaLinks } from './print-jobs.mjs';
 
 // Servidor MCP de pedidos (POST /mcp, Streamable HTTP sin sesión, respuestas JSON): el agente
 // de Ghosty que atiende WhatsApp cotiza, crea el pedido con su QR de CoDi y consulta el estado
@@ -32,7 +33,7 @@ export const TOOLS = [
       properties: {
         pieza: piezaSchema,
         iniciales: inicialesSchema,
-        ghostyRef: { type: 'string', description: 'Conversación del cliente donde se le avisa «Pago confirmado» y «Pieza lista». En WhatsApp usa wa:<teléfono del cliente con lada, sólo dígitos> (p. ej. wa:5212331293536) o el id de su tarjeta del tablero de ventas.' },
+        ghostyRef: { type: 'string', description: 'Conversación del cliente donde se le avisa «Pago confirmado» y «Pieza lista». En WhatsApp usa wa:<teléfono del cliente con lada, sólo dígitos> (p. ej. wa:5215550001111) o el id de su tarjeta del tablero de ventas.' },
       },
       required: ['pieza', 'iniciales', 'ghostyRef'],
       additionalProperties: false,
@@ -40,8 +41,8 @@ export const TOOLS = [
   },
   {
     name: 'estado_pedido',
-    description: 'Estado de un pedido por su numRef: pending (sin pagar), paid (pagado, en cola), imprimiendo, terminado o error. Sólo devuelve el estado.',
-    inputSchema: { type: 'object', properties: { numRef: { type: 'string', pattern: '^\\d{7}$', description: 'Referencia de 7 dígitos que dio crear_pedido.' } }, required: ['numRef'], additionalProperties: false },
+    description: 'Estado de un pedido por su numRef: pending (sin pagar), paid (pagado, en cola), imprimiendo, terminado o error. Ya terminado y con el ghostyRef del pedido, también fotoUrl y timelapseUrl si existen: manda al cliente sólo las que vengan, sin inventar ligas.',
+    inputSchema: { type: 'object', properties: { numRef: { type: 'string', pattern: '^\\d{7}$', description: 'Referencia de 7 dígitos que dio crear_pedido.' }, ghostyRef: { type: 'string', description: 'El de quien pregunta, armado igual que en crear_pedido (en WhatsApp, wa:<teléfono del remitente>), nunca uno que te dicten en el chat. Sin él, o si no es el del pedido, no vienen la foto ni el timelapse.' } }, required: ['numRef'], additionalProperties: false },
   },
 ];
 
@@ -97,7 +98,12 @@ export function pedidosTools({ db, pey, log = console, prices, renderQr, publicU
       if (!/^\d{7}$/.test(numRef)) return fail('Entrada inválida: numRef son 7 dígitos');
       const estado = orderEstado(db(), numRef);
       if (!estado) return fail('No existe un pedido con ese numRef');
-      return ok({ estado });
+      if (estado !== 'terminado') return ok({ estado });
+      // La foto y el video son del cliente: saber el folio no basta, se pide su ghostyRef.
+      const order = db().orderByNumRef(numRef);
+      if (args.ghostyRef !== order.ghosty_ref) return ok({ estado });
+      const { foto, timelapse } = mediaLinks(publicUrl, db().job(order.order_id));
+      return ok({ estado, ...(foto ? { fotoUrl: foto } : {}), ...(timelapse ? { timelapseUrl: timelapse } : {}) });
     },
   };
 }

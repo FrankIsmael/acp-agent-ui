@@ -55,6 +55,12 @@ function publicJob(job) {
   };
 }
 
+/** Ligas públicas de la foto y el timelapse de un trabajo; sólo las de archivos ya subidos y con PUBLIC_URL. */
+export function mediaLinks(publicUrl, job) {
+  const link = (kind, path) => (publicUrl && path ? `${publicUrl.replace(/\/$/, '')}/api/print/media/${job.media_token}/${kind}` : undefined);
+  return { foto: link('foto', job.foto_path), timelapse: link('timelapse', job.timelapse_path) };
+}
+
 /** Rutas de la cola: consulta por orden (PEDIDOS_TOKEN), rutas del agente (Bearer por agente) y medios. */
 export function printRouter({
   db,
@@ -82,8 +88,6 @@ export function printRouter({
     req.agent = name;
     next();
   };
-
-  const mediaLink = (job, kind, path) => (publicUrl && path ? `${publicUrl.replace(/\/$/, '')}/api/print/media/${job.media_token}/${kind}` : undefined);
 
   const tell = async (job, text, aviso = { tipo: job.estado, folio: job.num_ref, pieza: job.pieza }) => {
     try {
@@ -134,7 +138,7 @@ export function printRouter({
     if (result.final) {
       const { job } = result;
       log.log?.(`[print] trabajo ${job.num_ref} ${estado}${motivo ? `: ${motivo}` : ''}`);
-      const links = { foto: mediaLink(job, 'foto', job.foto_path), timelapse: mediaLink(job, 'timelapse', job.timelapse_path) };
+      const links = mediaLinks(publicUrl, job);
       const simulado = simulatedAgents.includes(req.agent);
       // En segundo plano: el agente de impresión no espera el turno del agente de Ghosty.
       void tell(

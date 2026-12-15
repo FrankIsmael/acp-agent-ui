@@ -12,6 +12,8 @@ export async function runOnce({
   sleep = defaultSleep,
   now = Date.now,
   statusEveryMs = 5_000,
+  timelapseWaitMs = 120_000,
+  timelapseEveryMs = 10_000,
   heartbeatMs = 30_000,
   printTimeoutMs = 45 * 60_000,
   maxStatusErrors = 3,
@@ -43,8 +45,9 @@ export async function runOnce({
       }
       await sleep(statusEveryMs);
     }
-    await uploadMedia({ api, printer, job, log });
+    await uploadMedia({ api, printer, job, log, sleep, now, timelapseWaitMs, timelapseEveryMs });
     await api.report(job.numRef, 'terminado');
+    log.log(`[agente] trabajo ${job.numRef} reportado terminado`);
   } catch (error) {
     log.error(`[agente] trabajo ${job.numRef} en error: ${error.message}`);
     await api.report(job.numRef, 'error', error.message).catch((reportError) => {
@@ -55,29 +58,59 @@ export async function runOnce({
   return job;
 }
 
+// La impresora tarda en cerrar el .mp4 después de FINISH: se espera lo mismo que imprimir.mjs (2 min, cada 10 s).
+async function timelapseWhenReady({ printer, sleep, now, waitMs, everyMs }) {
+  const deadline = now() + waitMs;
+  for (;;) {
+    const buffer = await printer.timelapse?.();
+    if (buffer?.length || now() >= deadline) return buffer;
+    await sleep(everyMs);
+  }
+}
+
 // La foto y el timelapse son un extra: si no se pueden obtener o subir, el trabajo termina igual.
-async function uploadMedia({ api, printer, job, log }) {
+async function uploadMedia({ api, printer, job, log, sleep, now, timelapseWaitMs = 120_000, timelapseEveryMs = 10_000 }) {
   for (const [kind, type, get] of [
     ['foto', 'image/jpeg', () => printer.photo?.()],
-    ['timelapse', 'video/mp4', () => printer.timelapse?.()],
+    ['timelapse', 'video/mp4', () => timelapseWhenReady({ printer, sleep, now, waitMs: timelapseWaitMs, everyMs: timelapseEveryMs })],
   ]) {
     try {
       const buffer = await get();
-      if (buffer?.length) await api.upload(job.numRef, kind, buffer, type);
+      if (!buffer?.length) {
+        log.log(`[agente] ${kind} de ${job.numRef}: no hay archivo que subir`);
+        continue;
+      }
+      await api.upload(job.numRef, kind, buffer, type);
+      log.log(`[agente] ${kind} de ${job.numRef}: subido (${buffer.length} bytes)`);
     } catch (error) {
       log.warn(`[agente] ${kind} de ${job.numRef} no disponible: ${error.message}`);
     }
   }
 }
 
-export async function runForever({ poll = 10_000, sleep = defaultSleep, signal, log = console, ...deps }) {
+/**
+ * `bedClear` se espera al arrancar y después de cada trabajo, antes de tomar otro: el agente no ve la cama
+ * y, sin eso, imprimiría encima de la pieza anterior. Mientras tanto los pedidos siguen en la cola.
+ */
+export async function runForever({ poll = 10_000, sleep = defaultSleep, signal, log = console, bedClear, ...deps }) {
+  let checkBed = Boolean(bedClear);
   while (!signal?.aborted) {
+    if (checkBed) {
+      try {
+        await bedClear();
+      } catch (error) {
+        if (signal?.aborted) break;
+        throw error; // sin confirmación no se imprime
+      }
+      checkBed = false;
+    }
     let job = null;
     try {
       job = await runOnce({ ...deps, sleep, log });
     } catch (error) {
       log.error(`[agente] no se pudo consultar la cola: ${error.message}`);
     }
-    if (!job) await sleep(poll);
+    if (job) checkBed = Boolean(bedClear);
+    else await sleep(poll);
   }
 }

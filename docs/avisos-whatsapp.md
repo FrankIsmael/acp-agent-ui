@@ -11,6 +11,7 @@ En el agente: **Avanzado → Avisos de entrada → Abrir → Nuevo aviso**. Un s
 - `paid`: «Avísale que su pago quedó confirmado y que su pedido entra a la cola; puede escribirte “¿cómo va?”».
 - `terminado`: «Avísale que su pieza está lista; si viene `photoUrl` mándala como imagen y comparte `trackingUrl`; mándale su recibo en PDF».
 - `error`: «Dile con empatía que no pudimos imprimir, que su pago está registrado y que una persona lo revisa».
+- `cama` (va a ti, el dueño, no al cliente): «La impresora terminó y espera. Manda la liga `confirmUrl` tal cual y pide retirar la pieza de la cama cuando haya enfriado. No digas que ya quedó confirmada».
 
 Copia la liga y ponla como secreto del servidor en `GHOSTY_INBOUND_HOOK_URL` (nunca en el repo ni en logs).
 
@@ -25,6 +26,7 @@ Copia la liga y ponla como secreto del servidor en `GHOSTY_INBOUND_HOOK_URL` (nu
 
 - `ghostyRef` es el del pedido (`wa:<teléfono>` o el id de la tarjeta). No se manda el teléfono, el nombre ni las iniciales.
 - `photoUrl` es la foto de la pieza y `trackingUrl` el timelapse; sólo van si existen. `simulado` sólo va con la impresión de demo.
+- Con `PRINT_OWNER_REF`, además: `{ "ghostyRef": "<PRINT_OWNER_REF>", "status": "cama", "numRef": "cama-1a2b3c4d", "confirmUrl": "https://…/cama#t=…" }`, una vez por cada espera de la impresora.
 - Los pedidos de la página (`web:…`) **no se llaman**: no hay chat al que escribir.
 - La liga responde `202`. Un fallo de red, `429` o `5xx` se reintenta (hasta 3 intentos) con la **misma** `Idempotency-Key`, así el mensaje no sale dos veces. Otro `4xx` (liga mala, aviso apagado) no se reintenta.
 - El aviso corre en segundo plano: el webhook de Pey y el reporte del agente de impresión responden sin esperarlo, y si falla sólo queda en el log (el pedido y el trabajo no cambian).

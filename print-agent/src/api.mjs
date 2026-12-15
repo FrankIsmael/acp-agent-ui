@@ -21,6 +21,9 @@ export function createApi({ baseUrl, token, fetchImpl = fetch }) {
     /** Siguiente trabajo { numRef, pieza, iniciales } o null si no hay. */
     next: () => call('POST', '/api/agent/jobs/next'),
     report: (numRef, estado, motivo) => call('POST', `/api/agent/jobs/${numRef}/estado`, { json: { estado, ...(motivo ? { motivo } : {}) } }),
+    /** { libre } de la ronda de «cama libre»; el dueño la confirma desde su celular. */
+    bed: (ronda) => call('POST', '/api/agent/cama', { json: { ronda } }),
+    bedPhoto: (ronda, buffer) => call('PUT', `/api/agent/cama/${ronda}/foto`, { body: buffer, type: 'image/jpeg' }),
     upload: (numRef, kind, buffer, type) => call('PUT', `/api/agent/jobs/${numRef}/media/${kind}`, { body: buffer, type }),
   };
 }

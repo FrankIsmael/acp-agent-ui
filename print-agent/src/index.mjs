@@ -1,5 +1,6 @@
 import { runForever } from './agent.mjs';
 import { createApi } from './api.mjs';
+import { firstConfirmation, remoteBed, terminalBed } from './bed.mjs';
 import { BambuLanPrinter, parseAmsTray } from './bambu-lan.mjs';
 import { fileModels, stubModels } from './models.mjs';
 import { SimulatedPrinter } from './simulator.mjs';
@@ -32,12 +33,26 @@ const models = simulated ? stubModels() : fileModels({ dir: env.PRINT_MODELS_DIR
 const stop = new AbortController();
 process.on('SIGINT', () => stop.abort());
 process.on('SIGTERM', () => stop.abort());
+// Con impresora real no se toma otro trabajo sin que alguien confirme que la cama está libre:
+// desde la página /cama del servidor o, si hay terminal, escribiendo «libre».
+const bedClear = async () => {
+  console.log('[agente] esperando confirmación de cama libre');
+  await firstConfirmation(
+    [
+      (signal) => remoteBed({ api, printer, signal }),
+      ...(process.stdin.isTTY ? [(signal) => terminalBed({ signal, onSigint: () => stop.abort() })] : []),
+    ],
+    stop.signal,
+  );
+  console.log('[agente] cama libre confirmada');
+};
 console.log(`[agente] ${simulated ? 'SIMULADOR' : `P2S ${env.BAMBU_IP}`} → ${env.PRINT_SERVER_URL}`);
 await runForever({
   api,
   printer,
   models,
   signal: stop.signal,
+  bedClear: simulated ? undefined : bedClear,
   poll: Number(env.PRINT_POLL_SECONDS || 10) * 1000,
   statusEveryMs: simulated ? 1_000 : 5_000,
 });

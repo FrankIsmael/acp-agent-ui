@@ -11,13 +11,14 @@ const STATUS = { pagado: 'paid', terminado: 'terminado', error: 'error' };
 
 /** Cuerpo del aviso: sólo la referencia, el estado, el folio y las ligas; sin teléfono ni iniciales. */
 export function hookBody({ ghostyRef, aviso }) {
-  const { tipo, folio, fotoUrl, timelapseUrl, simulado } = aviso ?? {};
+  const { tipo, folio, fotoUrl, timelapseUrl, confirmUrl, simulado } = aviso ?? {};
   return {
     ghostyRef,
     status: STATUS[tipo] ?? tipo,
     numRef: folio,
     ...(fotoUrl ? { photoUrl: fotoUrl } : {}),
     ...(timelapseUrl ? { trackingUrl: timelapseUrl } : {}),
+    ...(confirmUrl ? { confirmUrl } : {}),
     ...(simulado ? { simulado: true } : {}),
   };
 }

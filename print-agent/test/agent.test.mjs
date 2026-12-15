@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runOnce } from '../src/agent.mjs';
+import { runForever, runOnce } from '../src/agent.mjs';
 import { BambuLanPrinter, parseAmsTray } from '../src/bambu-lan.mjs';
 import { stubModels } from '../src/models.mjs';
 import { SimulatedPrinter } from '../src/simulator.mjs';
@@ -39,6 +39,28 @@ test('sin trabajos no hace nada', async () => {
 test('la foto o el timelapse fallidos no impiden terminar', async () => {
   const api = fakeApi(undefined, { uploadFails: true });
   await runOnce({ api, printer: new SimulatedPrinter(), models: stubModels(), log: quiet, sleep: async () => {} });
+  assert.deepEqual(api.calls.at(-1), ['report', '1234567', 'terminado']);
+});
+
+test('el timelapse que tarda en cerrarse se reintenta y se sube al aparecer', async () => {
+  const api = fakeApi();
+  const printer = new SimulatedPrinter();
+  let intentos = 0;
+  printer.timelapse = async () => (++intentos < 3 ? null : Buffer.from('mp4'));
+  await runOnce({ api, printer, models: stubModels(), log: quiet, sleep: async () => {} });
+  assert.equal(intentos, 3);
+  assert.ok(api.calls.some((c) => c[0] === 'upload' && c[1] === 'timelapse'));
+});
+
+test('sin timelapse tras la ventana de espera: no se sube y el trabajo termina', async () => {
+  const api = fakeApi();
+  const printer = new SimulatedPrinter();
+  let t = 0;
+  let intentos = 0;
+  printer.timelapse = async () => (intentos++, null);
+  await runOnce({ api, printer, models: stubModels(), log: quiet, now: () => t, sleep: async (ms) => { t += ms; } });
+  assert.equal(intentos, 13); // 0, 10 s, …, 120 s
+  assert.ok(!api.calls.some((c) => c[0] === 'upload' && c[1] === 'timelapse'));
   assert.deepEqual(api.calls.at(-1), ['report', '1234567', 'terminado']);
 });
 
@@ -172,4 +194,28 @@ test('Bambu LAN: el modo demo no nivela y sube la velocidad una sola vez, ya imp
   assert.equal(sent[0].use_ams, false);
   assert.equal(sent[0].ams_mapping, undefined);
   assert.deepEqual(sent.slice(1).map((c) => [c.command, c.param]), [['print_speed', '3']]);
+});
+
+test('cama: no toma ningún trabajo sin confirmación, ni al arrancar ni después de imprimir', async () => {
+  const api = fakeApi();
+  const next = api.next;
+  api.next = async () => (api.calls.push(['next']), next());
+  const stop = new AbortController();
+  let asked = 0;
+  await runForever({
+    api,
+    printer: new SimulatedPrinter({ ticks: 1 }),
+    models: stubModels(),
+    log: quiet,
+    signal: stop.signal,
+    sleep: async () => {},
+    bedClear: async () => {
+      api.calls.push(['cama']);
+      if (++asked === 2) {
+        stop.abort();
+        throw new Error('cancelado');
+      }
+    },
+  });
+  assert.deepEqual(api.calls.map((c) => c[0]), ['cama', 'next', 'report', 'upload', 'upload', 'report', 'cama']);
 });

@@ -73,7 +73,18 @@ Prueba directa de la impresora, sin servidor ni pedido (así se hizo la primera 
 | `PRINT_DEMO` | `on` para demos: sin nivelación ni calibración de vibración, y velocidad «sport» desde la primera capa (`print_speed` `3`; la escala es 1 silencio, 2 estándar, 3 sport, 4 ludicrous). Con `build-model.mjs` además recorta el G-code de arranque (sin sonido, calibración de extrusión, limpieza larga de boquilla, barrido de vibración ni nivelación: usa la malla guardada; el calentado de boquilla y la purga que van después se quedan) y lamina con capas de 0.28 mm (la primera sigue en 0.2). Usarlo solo con la misma placa, limpia y ya nivelada. |
 | `PRINT_POLL_SECONDS` | Cada cuánto pregunta por trabajos (10). |
 
+### Cama libre antes de cada pedido
+
+El agente no sabe si la cama está vacía. Con `PRINTER=bambu` no toma ningún trabajo hasta que alguien lo confirma: al arrancar y después de cada pedido, también si terminó en error. Mientras tanto los pedidos pagados siguen en la cola, en orden de llegada. Retira la pieza cuando haya enfriado y confirma de una de dos formas:
+
+- **Desde el celular:** pon `PRINT_OWNER_KEY` en el servidor (`openssl rand -hex 24`) y abre una vez `https://tu-servidor/cama#<llave>`; el celular la recuerda. La página muestra una foto de la cama y el botón «cama libre». Quien tenga la llave puede autorizar la siguiente impresión: no la compartas ni la pongas en el chat del agente de WhatsApp.
+- **En la terminal del agente:** escribe `libre`.
+
+**Aviso por WhatsApp:** con `PRINT_OWNER_REF=wa:<tu teléfono>` en el servidor, cada vez que la impresora espera te llega una liga que sirve solo para esa confirmación (ver el estado `cama` en `docs/avisos-whatsapp.md`).
+
 ### Como servicio
+
+Sin terminal sólo se puede confirmar desde el celular.
 
 - **macOS** (demo, la Mac del dueño): un `LaunchAgent` en `~/Library/LaunchAgents/` que ejecute `node /ruta/print-agent/src/index.mjs`, con las variables en `EnvironmentVariables` del plist (archivo fuera del repo, `chmod 600`).
 - **Linux** (mini PC / Raspberry): una unidad `systemd` con `EnvironmentFile=/etc/print-agent.env` (`chmod 600`), `ExecStart=/usr/bin/node /opt/print-agent/src/index.mjs`, `Restart=always`.
