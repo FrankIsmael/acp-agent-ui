@@ -70,9 +70,11 @@ async function main([pieza, iniciales, out]) {
   });
   const work = await mkdtemp(join(tmpdir(), 'build-'));
   const stl = join(work, `${pieza}-${iniciales}.stl`);
-  await run(OPENSCAD, ['-D', `iniciales="${iniciales}"`, '-o', stl, scad], { timeout: 120_000 });
-
   const demo = env.PRINT_DEMO === 'on';
+  // Demo: letras de 0.6 mm en vez de 1 mm (menos capas). Sólo aplica a piezas que declaran «relieve».
+  const defs = ['-D', `iniciales="${iniciales}"`, ...(demo ? ['-D', 'relieve=0.6'] : [])];
+  await run(OPENSCAD, [...defs, '-o', stl, scad], { timeout: 120_000 });
+
   const files = {};
   for (const [kind, name] of Object.entries(PRESETS)) {
     const cfg = await flatProfile(kind, name);

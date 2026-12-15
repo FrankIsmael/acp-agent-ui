@@ -30,3 +30,10 @@ ghosty-lite-local-e2e.md
 posts/
 # Salidas de print-agent/bin/imprimir.mjs
 print-agent/imprimir-*
+# Notas y pruebas de trabajo de print-agent
+print-agent/notes.md
+print-agent/prueba-e2e-*.md
+print-agent/flujo-pedido-*.md
+result.json
+# .3mf construidos (salida de build-model.mjs, se regeneran)
+print-agent/models/*.3mf
