@@ -284,14 +284,14 @@ test('estado_pedido: sólo { estado }; pending → paid (webhook) → imprimiend
   }
 });
 
-test('estado_pedido: ya terminado da las ligas de lo que el agente subió; antes, no', async () => {
+test('estado_pedido: ya terminado da las ligas sólo con el ghostyRef del pedido', async () => {
   const t = await setup({ publicUrl: 'https://t.example/' });
   try {
     const { numRef } = (await t.call('crear_pedido', { pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).structuredContent;
     assert.equal((await t.webhook({ type: 'codi.qr.payment_received', amount: 20, codiQrId: 'qr1', numRef, transactionId: 'TXN1' })).status, 200);
     const { order_id: orderId } = t.db.claimNextJob('p2s');
     t.db.setJobMedia(numRef, 'foto', '/tmp/foto.jpg', 'image/jpeg');
-    const estado = async () => (await t.call('estado_pedido', { numRef })).structuredContent;
+    const estado = async (ghostyRef = 'wa:1') => (await t.call('estado_pedido', { numRef, ghostyRef })).structuredContent;
     assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'imprimiendo' }).ok, true);
     assert.deepEqual(await estado(), { estado: 'imprimiendo' });
     assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'terminado' }).ok, true);
@@ -299,6 +299,8 @@ test('estado_pedido: ya terminado da las ligas de lo que el agente subió; antes
     assert.deepEqual(await estado(), { estado: 'terminado', fotoUrl: `${liga}/foto` });
     t.db.setJobMedia(numRef, 'timelapse', '/tmp/video.mp4', 'video/mp4');
     assert.deepEqual(await estado(), { estado: 'terminado', fotoUrl: `${liga}/foto`, timelapseUrl: `${liga}/timelapse` });
+    assert.deepEqual(await estado('wa:2'), { estado: 'terminado' });
+    assert.deepEqual((await t.call('estado_pedido', { numRef })).structuredContent, { estado: 'terminado' });
   } finally {
     await t.close();
   }

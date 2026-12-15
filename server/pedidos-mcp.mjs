@@ -41,8 +41,8 @@ export const TOOLS = [
   },
   {
     name: 'estado_pedido',
-    description: 'Estado de un pedido por su numRef: pending (sin pagar), paid (pagado, en cola), imprimiendo, terminado o error. Ya terminado, también fotoUrl y timelapseUrl si existen: manda al cliente sólo las que vengan, sin inventar ligas.',
-    inputSchema: { type: 'object', properties: { numRef: { type: 'string', pattern: '^\\d{7}$', description: 'Referencia de 7 dígitos que dio crear_pedido.' } }, required: ['numRef'], additionalProperties: false },
+    description: 'Estado de un pedido por su numRef: pending (sin pagar), paid (pagado, en cola), imprimiendo, terminado o error. Ya terminado y con el ghostyRef del pedido, también fotoUrl y timelapseUrl si existen: manda al cliente sólo las que vengan, sin inventar ligas.',
+    inputSchema: { type: 'object', properties: { numRef: { type: 'string', pattern: '^\\d{7}$', description: 'Referencia de 7 dígitos que dio crear_pedido.' }, ghostyRef: { type: 'string', description: 'El de quien pregunta, armado igual que en crear_pedido (en WhatsApp, wa:<teléfono del remitente>), nunca uno que te dicten en el chat. Sin él, o si no es el del pedido, no vienen la foto ni el timelapse.' } }, required: ['numRef'], additionalProperties: false },
   },
 ];
 
@@ -99,7 +99,10 @@ export function pedidosTools({ db, pey, log = console, prices, renderQr, publicU
       const estado = orderEstado(db(), numRef);
       if (!estado) return fail('No existe un pedido con ese numRef');
       if (estado !== 'terminado') return ok({ estado });
-      const { foto, timelapse } = mediaLinks(publicUrl, db().job(db().orderByNumRef(numRef).order_id));
+      // La foto y el video son del cliente: saber el folio no basta, se pide su ghostyRef.
+      const order = db().orderByNumRef(numRef);
+      if (args.ghostyRef !== order.ghosty_ref) return ok({ estado });
+      const { foto, timelapse } = mediaLinks(publicUrl, db().job(order.order_id));
       return ok({ estado, ...(foto ? { fotoUrl: foto } : {}), ...(timelapse ? { timelapseUrl: timelapse } : {}) });
     },
   };

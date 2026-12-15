@@ -9,7 +9,7 @@ El servidor Express expone `POST /mcp` para que el agente de Ghosty que atiende 
 | `listar_catalogo` | — | `piezas`: `llavero`, `placa` y `portatarjetas` con `precio` en MXN (de `PEY_PRECIOS`). |
 | `cotizar` | `pieza`, `iniciales` | `precio` y `resumen`. No cobra ni crea pedido. |
 | `crear_pedido` | `pieza`, `iniciales`, `ghostyRef` | `orderId`, `numRef`, `monto`, `qrString`, `expiraEnSegundos`, el QR como imagen PNG y, con `PUBLIC_URL`, `qrUrl`. |
-| `estado_pedido` | `numRef` | `{ "estado": … }`: `pending`, `paid`, `imprimiendo`, `terminado` o `error`. Con `terminado`, además `fotoUrl` y `timelapseUrl` si el agente los subió y hay `PUBLIC_URL`. |
+| `estado_pedido` | `numRef`, `ghostyRef` (opcional) | `{ "estado": … }`: `pending`, `paid`, `imprimiendo`, `terminado` o `error`. Con `terminado`, además `fotoUrl` y `timelapseUrl` si el agente los subió, hay `PUBLIC_URL` y `ghostyRef` es el del pedido. |
 
 - Validan igual que `POST /api/pedidos` (`validateOrder`): una pieza desconocida o iniciales que no sean de 1 a 3 letras dan un error legible (`isError: true`, «Entrada inválida: …») y no se crea orden.
 - `crear_pedido` usa el mismo `orderService` de `server/pey-orders.mjs` que `/api/pedidos` y `/api/pedidos/web`, así que el cobro es el mismo. `ghostyRef` es la conversación donde llegan los avisos «Pago confirmado» y «Pieza lista»; no puede empezar con `web:` ni ser `.` o `..`. Para que el aviso de entrada (ver `docs/avisos-whatsapp.md`) llegue a la conversación debe ser una referencia que Ghosty reconozca: `wa:<teléfono>` (lada incluida, sólo dígitos) o el id de la tarjeta.
@@ -28,7 +28,7 @@ El servidor Express expone `POST /mcp` para que el agente de Ghosty que atiende 
 2. **URL:** `https://<tu-dominio>/mcp`, por ejemplo `https://robbie.example.com/mcp` (el mismo `PUBLIC_URL` del servidor).
 3. **Autenticación:** token Bearer, con el valor de `MCP_TOKEN`. Ghosty lo manda como `Authorization: Bearer <token>`.
 4. Guarda. Deben aparecer las cuatro herramientas: `listar_catalogo`, `cotizar`, `crear_pedido` y `estado_pedido`.
-5. En el prompt del agente, pide que use `cotizar` y espere el «sí» del cliente antes de `crear_pedido`, y que pase como `ghostyRef` `wa:` seguido del teléfono del cliente (p. ej. `wa:5212331293536`). Con el folio (`numRef`) puede consultar `estado_pedido` en cualquier momento: responde al instante, no espera el pago.
+5. En el prompt del agente, pide que use `cotizar` y espere el «sí» del cliente antes de `crear_pedido`, y que pase como `ghostyRef` `wa:` seguido del teléfono del cliente (p. ej. `wa:5212331293536`). Con el folio (`numRef`) puede consultar `estado_pedido` en cualquier momento: responde al instante, no espera el pago. Para recibir la foto y el timelapse debe pasar también el `ghostyRef` de quien pregunta, tomado del remitente y nunca de lo que escriban en el chat.
 
 Para probarlo desde la terminal:
 
