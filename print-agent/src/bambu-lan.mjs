@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { jpegPipe } from './jpeg-pipe.mjs';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -115,6 +116,14 @@ export class BambuLanPrinter {
     }
   }
 
+  rtspUrl() {
+    return `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`;
+  }
+
+  redact(message) {
+    return String(message).replaceAll(this.accessCode, '***');
+  }
+
   /**
    * El timelapse de la impresora saca un cuadro por capa: una pieza chica dura ~1 s. Por eso se graba aparte:
    * un cuadro de la cámara cada `frameEverySec` s, que luego se junta a 15 cuadros/s y se acerca a la pieza.
@@ -124,7 +133,7 @@ export class BambuLanPrinter {
     if (!this.frameEverySec) return;
     try {
       const dir = await mkdtemp(join(tmpdir(), 'timelapse-'));
-      const proc = spawn(this.ffmpeg, ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-t', String(this.maxRecordSec), '-i', `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`, '-vf', `fps=1/${this.frameEverySec}`, '-q:v', '3', join(dir, 'f_%05d.jpg')], { stdio: 'ignore' });
+      const proc = spawn(this.ffmpeg, ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-t', String(this.maxRecordSec), '-i', this.rtspUrl(), '-vf', `fps=1/${this.frameEverySec}`, '-q:v', '3', join(dir, 'f_%05d.jpg')], { stdio: 'ignore' });
       proc.on('error', (error) => this.log.warn(`[bambu] no se pudo grabar el timelapse propio: ${error.message}`));
       this.recording = { dir, proc };
     } catch (error) {
@@ -192,14 +201,45 @@ export class BambuLanPrinter {
     try {
       const { stdout } = await run(
         this.ffmpeg,
-        ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`, '-frames:v', '1', '-f', 'image2', '-c:v', 'mjpeg', '-'],
+        ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', this.rtspUrl(), '-frames:v', '1', '-f', 'image2', '-c:v', 'mjpeg', '-'],
         { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
       );
       return stdout.length ? stdout : null;
     } catch (error) {
-      this.log.warn(`[bambu] sin foto: ${error.message.replaceAll(this.accessCode, '***')}`);
+      this.log.warn(`[bambu] sin foto: ${this.redact(error.message)}`);
       return null;
     }
+  }
+
+  /**
+   * Deja ffmpeg convirtiendo el RTSP a JPEG seguidos. El código de acceso se queda en este proceso:
+   * el servidor sólo recibe los cuadros. `spawnImpl` existe para las pruebas.
+   */
+  startLive({ onFrame, spawnImpl = spawn }) {
+    this.stopLive();
+    const proc = spawnImpl(this.ffmpeg, [
+      '-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', this.rtspUrl(),
+      '-an', '-vf', 'fps=5,scale=960:-2', '-q:v', '6', '-f', 'image2pipe', '-c:v', 'mjpeg', '-',
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+    this.liveProc = proc;
+    proc.on('error', (error) => this.log.warn(`[bambu] cámara en vivo: ${this.redact(error.message)}`));
+    proc.on('exit', () => {
+      if (this.liveProc === proc) this.liveProc = null;
+    });
+    if (!proc.stdout) return;
+    proc.stdout.on('data', jpegPipe(onFrame));
+  }
+
+  stopLive() {
+    const proc = this.liveProc;
+    this.liveProc = null;
+    if (!proc || proc.killed || proc.exitCode !== null) return;
+    proc.killed = true;
+    proc.kill('SIGKILL');
+  }
+
+  liveOn() {
+    return Boolean(this.liveProc) && this.liveProc.exitCode === null && !this.liveProc.killed;
   }
 
   /** Abre FTPS, corre `use(ftp)` y cierra. */
@@ -247,6 +287,7 @@ export class BambuLanPrinter {
   }
 
   close() {
+    this.stopLive();
     this.discardRecording().catch(() => {});
     this.client?.end();
     this.client = null;

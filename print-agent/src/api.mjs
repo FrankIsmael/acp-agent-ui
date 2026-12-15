@@ -24,6 +24,10 @@ export function createApi({ baseUrl, token, fetchImpl = fetch }) {
     /** { libre } de la ronda de «cama libre»; el dueño la confirma desde su celular. */
     bed: (ronda) => call('POST', '/api/agent/cama', { json: { ronda } }),
     bedPhoto: (ronda, buffer) => call('PUT', `/api/agent/cama/${ronda}/foto`, { body: buffer, type: 'image/jpeg' }),
+    /** { on } pedido por el dueño. El agente no enciende la cámara por su cuenta. */
+    liveWanted: () => call('GET', '/api/agent/en-vivo'),
+    liveSet: (on) => call('POST', '/api/agent/en-vivo', { json: { on } }),
+    liveFrame: (buffer) => call('PUT', '/api/agent/en-vivo/frame', { body: buffer, type: 'image/jpeg' }),
     upload: (numRef, kind, buffer, type) => call('PUT', `/api/agent/jobs/${numRef}/media/${kind}`, { body: buffer, type }),
   };
 }
