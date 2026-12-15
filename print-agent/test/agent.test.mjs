@@ -42,6 +42,28 @@ test('la foto o el timelapse fallidos no impiden terminar', async () => {
   assert.deepEqual(api.calls.at(-1), ['report', '1234567', 'terminado']);
 });
 
+test('el timelapse que tarda en cerrarse se reintenta y se sube al aparecer', async () => {
+  const api = fakeApi();
+  const printer = new SimulatedPrinter();
+  let intentos = 0;
+  printer.timelapse = async () => (++intentos < 3 ? null : Buffer.from('mp4'));
+  await runOnce({ api, printer, models: stubModels(), log: quiet, sleep: async () => {} });
+  assert.equal(intentos, 3);
+  assert.ok(api.calls.some((c) => c[0] === 'upload' && c[1] === 'timelapse'));
+});
+
+test('sin timelapse tras la ventana de espera: no se sube y el trabajo termina', async () => {
+  const api = fakeApi();
+  const printer = new SimulatedPrinter();
+  let t = 0;
+  let intentos = 0;
+  printer.timelapse = async () => (intentos++, null);
+  await runOnce({ api, printer, models: stubModels(), log: quiet, now: () => t, sleep: async (ms) => { t += ms; } });
+  assert.equal(intentos, 13); // 0, 10 s, …, 120 s
+  assert.ok(!api.calls.some((c) => c[0] === 'upload' && c[1] === 'timelapse'));
+  assert.deepEqual(api.calls.at(-1), ['report', '1234567', 'terminado']);
+});
+
 test('falla de la impresora a media impresión → error con el motivo, sin terminar', async () => {
   const api = fakeApi();
   await runOnce({ api, printer: new SimulatedPrinter({ fail: 'print', ticks: 3 }), models: stubModels(), log: quiet, sleep: async () => {} });

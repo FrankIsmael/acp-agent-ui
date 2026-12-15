@@ -115,3 +115,29 @@ test('cama: cada ronda nueva avisa una vez al dueño, con una liga que sólo sir
     await t.close();
   }
 });
+
+test('cama: si el WhatsApp falla, el aviso se reintenta en los sondeos (sin inundar) hasta que sale', async () => {
+  const intentos = [];
+  let t = 0;
+  const notify = async () => {
+    intentos.push(t);
+    if (intentos.length === 1) throw new Error('whatsapp caído');
+  };
+  const s = await setup({ notify, ownerRef: 'wa:5215550000000', publicUrl: 'https://t.example/', now: () => t });
+  try {
+    const ronda = '00000000-0000-4000-8000-000000000003';
+    await s.api.bed(ronda); // t=0: falla
+    await new Promise((r) => setImmediate(r));
+    t = 1_000;
+    await s.api.bed(ronda); // dentro de los 60 s: no reintenta todavía
+    assert.equal(intentos.length, 1);
+    t = 61_000;
+    await s.api.bed(ronda); // reintenta y sale
+    await new Promise((r) => setImmediate(r));
+    t = 62_000;
+    await s.api.bed(ronda); // ya avisado: no vuelve a mandar
+    assert.deepEqual(intentos, [0, 61_000]);
+  } finally {
+    await s.close();
+  }
+});

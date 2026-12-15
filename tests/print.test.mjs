@@ -214,7 +214,7 @@ test('si el aviso al cliente falla, el trabajo igual queda terminado', async () 
   const t = await setup({ notify: async () => Promise.reject(new Error('Ghosty caído')) });
   const order = await t.newOrder();
   await t.webhook(order);
-  await runOnce({ api: createApi({ baseUrl: t.base, token: AGENT }), printer: new SimulatedPrinter({ photo: false, timelapse: false }), models: stubModels(), log: quiet, sleep: async () => {} });
+  await runOnce({ api: createApi({ baseUrl: t.base, token: AGENT }), printer: new SimulatedPrinter({ photo: false, timelapse: false }), models: stubModels(), log: quiet, sleep: async () => {}, timelapseWaitMs: 0 });
   assert.equal(t.jobs()[0].estado, 'terminado');
   assert.equal(t.jobs()[0].notified_at, null);
   await t.close();

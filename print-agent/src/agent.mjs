@@ -12,6 +12,8 @@ export async function runOnce({
   sleep = defaultSleep,
   now = Date.now,
   statusEveryMs = 5_000,
+  timelapseWaitMs = 120_000,
+  timelapseEveryMs = 10_000,
   heartbeatMs = 30_000,
   printTimeoutMs = 45 * 60_000,
   maxStatusErrors = 3,
@@ -43,7 +45,7 @@ export async function runOnce({
       }
       await sleep(statusEveryMs);
     }
-    await uploadMedia({ api, printer, job, log });
+    await uploadMedia({ api, printer, job, log, sleep, now, timelapseWaitMs, timelapseEveryMs });
     await api.report(job.numRef, 'terminado');
     log.log(`[agente] trabajo ${job.numRef} reportado terminado`);
   } catch (error) {
@@ -56,11 +58,21 @@ export async function runOnce({
   return job;
 }
 
+// La impresora tarda en cerrar el .mp4 después de FINISH: se espera lo mismo que imprimir.mjs (2 min, cada 10 s).
+async function timelapseWhenReady({ printer, sleep, now, waitMs, everyMs }) {
+  const deadline = now() + waitMs;
+  for (;;) {
+    const buffer = await printer.timelapse?.();
+    if (buffer?.length || now() >= deadline) return buffer;
+    await sleep(everyMs);
+  }
+}
+
 // La foto y el timelapse son un extra: si no se pueden obtener o subir, el trabajo termina igual.
-async function uploadMedia({ api, printer, job, log }) {
+async function uploadMedia({ api, printer, job, log, sleep, now, timelapseWaitMs = 120_000, timelapseEveryMs = 10_000 }) {
   for (const [kind, type, get] of [
     ['foto', 'image/jpeg', () => printer.photo?.()],
-    ['timelapse', 'video/mp4', () => printer.timelapse?.()],
+    ['timelapse', 'video/mp4', () => timelapseWhenReady({ printer, sleep, now, waitMs: timelapseWaitMs, everyMs: timelapseEveryMs })],
   ]) {
     try {
       const buffer = await get();
