@@ -88,7 +88,6 @@ const listar = async () => {
     ftp.close();
   }
 };
-log('inicio según el agente:', new Date(p.startedAt).toISOString());
 await listar();
 const tFin = Date.now();
 let video = null;
