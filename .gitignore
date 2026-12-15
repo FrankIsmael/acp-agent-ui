@@ -30,3 +30,7 @@ ghosty-lite-local-e2e.md
 posts/
 # Salidas de print-agent/bin/imprimir.mjs
 print-agent/imprimir-*
+# Notas y pruebas de trabajo de print-agent
+print-agent/notes.md
+print-agent/prueba-e2e-*.md
+result.json
