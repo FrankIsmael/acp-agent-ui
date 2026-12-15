@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { jpegPipe } from './jpeg-pipe.mjs';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -115,6 +116,14 @@ export class BambuLanPrinter {
     }
   }
 
+  rtspUrl() {
+    return `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`;
+  }
+
+  redact(message) {
+    return String(message).replaceAll(this.accessCode, '***');
+  }
+
   /**
    * El timelapse de la impresora saca un cuadro por capa: una pieza chica dura ~1 s. Por eso se graba aparte:
    * un cuadro de la cámara cada `frameEverySec` s, que luego se junta a 15 cuadros/s y se acerca a la pieza.
@@ -124,7 +133,7 @@ export class BambuLanPrinter {
     if (!this.frameEverySec) return;
     try {
       const dir = await mkdtemp(join(tmpdir(), 'timelapse-'));
-      const proc = spawn(this.ffmpeg, ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-t', String(this.maxRecordSec), '-i', `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`, '-vf', `fps=1/${this.frameEverySec}`, '-q:v', '3', join(dir, 'f_%05d.jpg')], { stdio: 'ignore' });
+      const proc = spawn(this.ffmpeg, ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-t', String(this.maxRecordSec), '-i', this.rtspUrl(), '-vf', `fps=1/${this.frameEverySec}`, '-q:v', '3', join(dir, 'f_%05d.jpg')], { stdio: 'ignore' });
       proc.on('error', (error) => this.log.warn(`[bambu] no se pudo grabar el timelapse propio: ${error.message}`));
       this.recording = { dir, proc };
     } catch (error) {
@@ -187,19 +196,115 @@ export class BambuLanPrinter {
     throw new Error(`estado inesperado de la impresora: ${state ?? 'sin datos'}`);
   }
 
-  /** Un cuadro de la cámara (RTSP de la P2S) con ffmpeg; null si no se puede. */
+  /**
+   * Un cuadro de la cámara. Si ya hay transmisión, se reusa ese cuadro: la P2S sólo atiende
+   * un cliente RTSP y un segundo ffmpeg deja el video congelado.
+   */
   async photo() {
-    try {
-      const { stdout } = await run(
-        this.ffmpeg,
-        ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', `rtsps://bblp:${this.accessCode}@${this.ip}:322/streaming/live/1`, '-frames:v', '1', '-f', 'image2', '-c:v', 'mjpeg', '-'],
-        { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
-      );
-      return stdout.length ? stdout : null;
-    } catch (error) {
-      this.log.warn(`[bambu] sin foto: ${error.message.replaceAll(this.accessCode, '***')}`);
-      return null;
-    }
+    if (this.liveOn()) return this.latestLiveFrame();
+    this.stopSnapshot();
+    return await new Promise((resolve) => {
+      const chunks = [];
+      let settled = false;
+      const finish = (frame) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(frame?.length ? frame : null);
+      };
+      const proc = spawn(this.ffmpeg, [
+        '-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0', '-i', this.rtspUrl(),
+        '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', '-',
+      ], { stdio: ['ignore', 'pipe', 'ignore'] });
+      this.snapshotProc = proc;
+      const timer = setTimeout(() => {
+        this.stopSnapshot();
+        finish(null);
+      }, 30_000);
+      proc.stdout?.on('data', (chunk) => chunks.push(chunk));
+      // Sin listener, un EPIPE del stdout (ffmpeg matado por stopSnapshot) tumba el proceso del agente.
+      proc.stdout?.on('error', (error) => this.warnStreamError('sin foto', error));
+      proc.on('error', (error) => this.log.warn(`[bambu] sin foto: ${this.redact(error.message)}`));
+      proc.on('exit', () => {
+        if (this.snapshotProc === proc) this.snapshotProc = null;
+        finish(this.liveOn() ? null : Buffer.concat(chunks));
+      });
+    });
+  }
+
+  latestLiveFrame() {
+    return this.latestFrame ? Buffer.from(this.latestFrame) : null;
+  }
+
+  stopSnapshot() {
+    const proc = this.snapshotProc;
+    this.snapshotProc = null;
+    if (!proc || proc.killed || proc.exitCode !== null) return;
+    proc.killed = true;
+    proc.kill('SIGKILL');
+  }
+
+  /**
+   * Deja ffmpeg convirtiendo el RTSP a JPEG seguidos. El código de acceso se queda en este proceso:
+   * el servidor sólo recibe los cuadros. `spawnImpl` existe para las pruebas.
+   */
+  startLive({ onFrame, spawnImpl = spawn }) {
+    this.stopLive();
+    this.stopSnapshot();
+    const proc = spawnImpl(this.ffmpeg, [
+      '-loglevel', 'error', '-rtsp_transport', 'tcp', '-tls_verify', '0',
+      '-fflags', 'nobuffer', '-flags', 'low_delay', '-use_wallclock_as_timestamps', '1',
+      '-i', this.rtspUrl(),
+      '-an', '-vf', 'scale=960:-2', '-r', '5', '-q:v', '6', '-f', 'image2pipe', '-c:v', 'mjpeg', '-',
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+    this.liveProc = proc;
+    let lastFrameAt = Date.now();
+    const stall = setInterval(() => {
+      if (this.liveProc !== proc) {
+        clearInterval(stall);
+        return;
+      }
+      if (Date.now() - lastFrameAt < 4_000) return;
+      this.log.warn('[bambu] la cámara en vivo se quedó sin cuadros; se reabre');
+      proc.kill('SIGKILL');
+    }, 1_000);
+    stall.unref?.();
+    proc.on('error', (error) => this.log.warn(`[bambu] cámara en vivo: ${this.redact(error.message)}`));
+    proc.on('exit', (code, signal) => {
+      clearInterval(stall);
+      if (this.liveProc === proc) this.liveProc = null;
+      if (signal === 'SIGKILL') return;
+      if (code) this.log.warn(`[bambu] la cámara en vivo se cortó (${code})`);
+    });
+    if (!proc.stdout) return;
+    proc.stdout.on('error', (error) => this.warnStreamError('cámara en vivo', error));
+    proc.stdout.on('data', jpegPipe((jpeg) => {
+      lastFrameAt = Date.now();
+      this.latestFrame = jpeg;
+      onFrame(jpeg);
+    }));
+  }
+
+  /**
+   * Error del stdout de ffmpeg. Un EPIPE es lo esperado cuando lo matamos a propósito (stopSnapshot/stopLive):
+   * no se loguea; cualquier otro sí, pero nunca sin listener.
+   */
+  warnStreamError(what, error) {
+    if (error?.code === 'EPIPE' || error?.code === 'ECONNRESET') return;
+    this.log.warn(`[bambu] ${what}: ${this.redact(error.message)}`);
+  }
+
+  stopLive() {
+    const proc = this.liveProc;
+    this.liveProc = null;
+    this.latestFrame = null;
+    if (!proc || proc.killed || proc.exitCode !== null) return;
+    proc.killed = true;
+    proc.kill('SIGKILL');
+  }
+
+  liveOn() {
+    return Boolean(this.liveProc) && this.liveProc.exitCode === null && !this.liveProc.killed;
   }
 
   /** Abre FTPS, corre `use(ftp)` y cierra. */
@@ -247,6 +352,7 @@ export class BambuLanPrinter {
   }
 
   close() {
+    this.stopLive();
     this.discardRecording().catch(() => {});
     this.client?.end();
     this.client = null;

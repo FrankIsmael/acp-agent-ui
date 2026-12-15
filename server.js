@@ -11,6 +11,7 @@ import express from 'express';
 import morgan from 'morgan';
 import { peyDb } from './server/pey-db.mjs';
 import { bedRouter } from './server/print-bed.mjs';
+import { liveRouter } from './server/print-live.mjs';
 import { parseAgentTokens, printRouter } from './server/print-jobs.mjs';
 import { simulatorAgent, simulatorEnabled, startSimulator } from './server/print-sim.mjs';
 import { notifierFromEnv } from './server/ghosty-hook.mjs';
@@ -20,7 +21,14 @@ import { pedidosMcpRouter } from './server/pedidos-mcp.mjs';
 const PORT = Number(process.env.PORT ?? 3000);
 const app = express();
 
-app.use(compression());
+app.use(compression({
+  filter(req, res) {
+    // Un MJPEG se rompe si el proxy o compression se quedan el cuerpo hasta el final.
+    const url = req.originalUrl || req.url || '';
+    if (url.startsWith('/api/en-vivo/stream')) return false;
+    return compression.filter(req, res);
+  },
+}));
 app.disable('x-powered-by');
 // En producción la app va detrás de Caddy (TLS terminado ahí). Sin esto Express cree que
 // habla http y `request.url` sale con el esquema equivocado: la comprobación de mismo
@@ -116,6 +124,9 @@ const print = printRouter({
 app.use(print);
 // «Cama libre» desde el celular (página /cama, con PRINT_OWNER_KEY).
 app.use(bedRouter({ agentTokens: parseAgentTokens(process.env.PRINT_AGENT_TOKENS), notify }));
+const live = liveRouter({ agentTokens: parseAgentTokens(process.env.PRINT_AGENT_TOKENS) });
+app.use(live);
+setInterval(() => live.expire(), 1_000).unref();
 setInterval(() => void print.sweep(), 60_000).unref();
 
 // Express 5 ya no acepta "*" como ruta (path-to-regexp 8 exige nombre en el

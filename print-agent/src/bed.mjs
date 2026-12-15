@@ -2,20 +2,57 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
-// Confirmación de «cama libre»: desde la terminal o desde el celular (página /cama del servidor).
+// Terminal del agente, una sola, todo el tiempo que corre: «libre» confirma la cama,
+// «en vivo» empieza la transmisión y «corte» la termina. El readline no puede abrirse
+// sólo durante la espera de la cama, porque esas dos órdenes llegan también mientras imprime.
 
-/** Espera la palabra «libre»: un Enter suelto tecleado mientras imprimía no cuenta. */
-export async function terminalBed({ signal, onSigint }) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  rl.on('SIGINT', onSigint);
-  try {
-    let answer = '';
-    while (answer.trim().toLowerCase() !== 'libre') {
-      answer = await rl.question('[agente] retira la pieza cuando haya enfriado y escribe «libre» (o confirma en /cama): ', { signal });
+export function createConsole({ input = process.stdin, output = process.stdout, onSigint } = {}) {
+  const rl = createInterface({ input, output });
+  if (onSigint) rl.on('SIGINT', onSigint);
+  const libreWaiters = new Set();
+  const liveListeners = new Set();
+  rl.on('line', (raw) => {
+    const command = raw.trim().toLowerCase();
+    if (command === 'libre') {
+      const waiting = [...libreWaiters];
+      libreWaiters.clear();
+      if (!waiting.length) output.write('[agente] no hay una cama esperando confirmación\n');
+      for (const resolve of waiting) resolve();
+    } else if (command === 'en vivo' || command === 'corte') {
+      for (const listener of liveListeners) listener(command);
+    } else if (command) {
+      output.write('[agente] escribe «libre», «en vivo» o «corte»\n');
     }
-  } finally {
-    rl.close();
-  }
+  });
+  return {
+    waitLibre(signal) {
+      output.write('[agente] retira la pieza cuando haya enfriado y escribe «libre» (o confirma en /cama): ');
+      return new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        const finish = () => {
+          libreWaiters.delete(finish);
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        };
+        const onAbort = () => {
+          libreWaiters.delete(finish);
+          reject(signal.reason);
+        };
+        libreWaiters.add(finish);
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    },
+    onLive(listener) {
+      liveListeners.add(listener);
+      return () => liveListeners.delete(listener);
+    },
+    close() {
+      rl.close();
+    },
+  };
 }
 
 /** Abre una ronda en el servidor, le sube fotos de la cama y espera a que el dueño la confirme. */

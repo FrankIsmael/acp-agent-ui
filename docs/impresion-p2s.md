@@ -82,6 +82,17 @@ El agente no sabe si la cama está vacía. Con `PRINTER=bambu` no toma ningún t
 
 **Aviso por WhatsApp:** con `PRINT_OWNER_REF=wa:<tu teléfono>` en el servidor, cada vez que la impresora espera te llega una liga que sirve solo para esa confirmación (ver el estado `cama` en `docs/avisos-whatsapp.md`).
 
+### Cámara en vivo
+
+`/en-vivo` es pública y no enciende la cámara. Fuera de aire dice «Fuera de aire» y no conserva el último cuadro. Al aire, el video se actualiza solo y alrededor está el texto de los servicios (llavero, placa, portatarjetas, $20). No muestra folio, teléfono, iniciales, cola ni el botón de cama libre, y no tiene pausa, velocidad ni forma de lanzar una impresión.
+
+La enciendes tú, de dos maneras:
+
+- En la terminal del agente: `en vivo` empieza y `corte` termina. Sirve también mientras hay una pieza en la cama: un pedido no abre la cámara.
+- En el celular: `https://tu-servidor/en-vivo/control#<PRINT_OWNER_KEY>` (la misma llave de `/cama`; el celular la recuerda). Esa llave no sale en `/en-vivo`.
+
+El agente abre el RTSP en tu red y empuja el MJPEG. Si el agente se cae, a los pocos segundos la página vuelve a «Fuera de aire» sola.
+
 ### Como servicio
 
 Sin terminal sólo se puede confirmar desde el celular.
