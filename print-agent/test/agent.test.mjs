@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runOnce } from '../src/agent.mjs';
-import { BambuLanPrinter } from '../src/bambu-lan.mjs';
+import { BambuLanPrinter, parseAmsTray } from '../src/bambu-lan.mjs';
 import { stubModels } from '../src/models.mjs';
 import { SimulatedPrinter } from '../src/simulator.mjs';
 
@@ -103,7 +103,33 @@ test('Bambu LAN: sube el 3mf por FTPS y manda project_file por MQTT al tópico d
   assert.equal(payload.print.command, 'project_file');
   assert.equal(payload.print.url, 'ftp:///llavero-AB.3mf');
   assert.equal(payload.print.subtask_name, 'ghosty-7654321');
+  assert.equal(payload.print.use_ams, false);
+  assert.equal(payload.print.ams_mapping, undefined);
   assert.deepEqual(b.published[0], ['subscribe', 'device/SERIAL1/report']);
+});
+
+test('Bambu LAN: sin ranura no usa el AMS; con ranura 0 sí la manda', async () => {
+  const external = fakeBambu();
+  await external.printer.start({ job: { numRef: '1' }, model: { file: '/tmp/a.3mf' } });
+  const sent = external.published.find((p) => p[0] === 'device/SERIAL1/request')[1].print;
+  assert.equal(sent.use_ams, false);
+  assert.equal(sent.ams_mapping, undefined);
+
+  const ams = fakeBambu();
+  ams.printer.amsTray = 0;
+  await ams.printer.start({ job: { numRef: '1' }, model: { file: '/tmp/a.3mf' } });
+  const mapped = ams.published.find((p) => p[0] === 'device/SERIAL1/request')[1].print;
+  assert.equal(mapped.use_ams, true);
+  assert.deepEqual(mapped.ams_mapping, [0]);
+});
+
+test('PRINT_AMS_TRAY: vacío es carrete externo; un entero vale; lo demás no', () => {
+  assert.equal(parseAmsTray(undefined), undefined);
+  assert.equal(parseAmsTray(''), undefined);
+  assert.equal(parseAmsTray('0'), 0);
+  assert.equal(parseAmsTray('3'), 3);
+  assert.throws(() => parseAmsTray('abc'), /PRINT_AMS_TRAY/);
+  assert.throws(() => parseAmsTray('3.5'), /PRINT_AMS_TRAY/);
 });
 
 test('Bambu LAN: si la impresora no pasa a imprimir, falla (no se queda esperando)', async () => {
@@ -125,4 +151,25 @@ test('Bambu LAN: status traduce gcode_state', async () => {
 
 test('Bambu LAN: sin IP/serie/código no arranca', () => {
   assert.throws(() => new BambuLanPrinter({ ip: '1.1.1.1' }), /faltan/);
+});
+
+test('Bambu LAN: el modo demo no nivela y sube la velocidad una sola vez, ya imprimiendo', async () => {
+  const b = fakeBambu();
+  b.printer.demo = true;
+  const started = b.printer.start({ job: { numRef: '1' }, model: { file: '/tmp/a.3mf' } });
+  setTimeout(() => b.push({ gcode_state: 'PREPARE' }), 10);
+  await started;
+  b.push({ gcode_state: 'RUNNING', layer_num: 5 }); // capa que quedó del trabajo anterior
+  await b.printer.status();
+  b.push({ layer_num: 0 });
+  await b.printer.status();
+  b.push({ layer_num: 1 });
+  await b.printer.status();
+  await b.printer.status();
+  const sent = b.published.filter((p) => p[0] !== 'subscribe').map((p) => p[1].print);
+  assert.equal(sent[0].bed_leveling, false);
+  assert.equal(sent[0].vibration_cali, false);
+  assert.equal(sent[0].use_ams, false);
+  assert.equal(sent[0].ams_mapping, undefined);
+  assert.deepEqual(sent.slice(1).map((c) => [c.command, c.param]), [['print_speed', '3']]);
 });

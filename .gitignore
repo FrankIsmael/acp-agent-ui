@@ -28,3 +28,5 @@ test.js
 ghosty-lite-local-e2e.md
 
 posts/
+# Salidas de print-agent/bin/imprimir.mjs
+print-agent/imprimir-*
