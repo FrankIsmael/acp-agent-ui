@@ -60,7 +60,7 @@ PRINT_SERVER_URL=https://tu-servidor PRINT_AGENT_TOKEN=<token> PRINTER=bambu \
   PRINT_BUILD_CMD=./bin/build-model.mjs PRINT_DEMO=on PRINT_AMS_TRAY=3 npm start
 ```
 
-Prueba directa de la impresora, sin servidor ni pedido (así se hizo la primera impresión): `node --env-file=$HOME/.print-agent.env bin/imprimir.mjs models/llavero-PEL-demo.3mf`. Toma las credenciales del archivo, respeta `PRINT_DEMO` y `PRINT_AMS_TRAY`, registra el avance y guarda `imprimir-capa.jpg` e `imprimir-final.jpg` en la carpeta actual. El archivo de credenciales vive fuera del repo.
+Prueba directa de la impresora, sin servidor ni pedido (así se hizo la primera impresión): `node --env-file=$HOME/.print-agent.env bin/imprimir.mjs models/llavero-PEL-demo.3mf`. Toma las credenciales del archivo, respeta `PRINT_DEMO` y `PRINT_AMS_TRAY`, registra el avance y guarda `imprimir-capa.jpg`, `imprimir-final.jpg` e `imprimir-timelapse.mp4` en la carpeta actual. El archivo de credenciales vive fuera del repo.
 
 | Variable del agente | |
 |---|---|
@@ -69,8 +69,8 @@ Prueba directa de la impresora, sin servidor ni pedido (así se hizo la primera 
 | `BAMBU_IP`, `BAMBU_SERIAL`, `BAMBU_ACCESS_CODE` | De la P2S. **Nunca van al repo**: ponlas en el entorno del servicio o en un archivo fuera del repo con permisos 600. |
 | `PRINT_MODELS_DIR` | Carpeta con `<pieza>.3mf` ya laminado (demo). |
 | `PRINT_BUILD_CMD` | Programa que se ejecuta como `cmd <pieza> <iniciales> <salida.3mf>` y deja el `.3mf` con las iniciales puestas. El del repo es `./bin/build-model.mjs` (OpenSCAD + Bambu Studio instalados). Sin esta variable se imprime `<pieza>.3mf` tal cual, **sin** las iniciales del pedido. |
-| `PRINT_AMS_TRAY` | Ranura del AMS con la que imprimir, contando desde 0 (la ranura 4 es `3`). Sin ella no se envía `ams_mapping`. |
-| `PRINT_DEMO` | `on` para demos: sin nivelación ni calibración de vibración, y velocidad «sport» desde la primera capa. Con `build-model.mjs` además recorta el G-code de arranque (sin sonido, calibración de extrusión, limpieza larga de boquilla, barrido de vibración ni nivelación: usa la malla guardada) y lamina con capas de 0.28 mm. Usarlo solo con la misma placa, limpia y ya nivelada. |
+| `PRINT_AMS_TRAY` | Ranura del AMS, entero desde 0 (la ranura 4 es `3`). Sin ella se imprime del carrete externo (`use_ams` falso, sin `ams_mapping`). Un valor que no sea un entero detiene el arranque. |
+| `PRINT_DEMO` | `on` para demos: sin nivelación ni calibración de vibración, y velocidad «sport» desde la primera capa (`print_speed` `3`; la escala es 1 silencio, 2 estándar, 3 sport, 4 ludicrous). Con `build-model.mjs` además recorta el G-code de arranque (sin sonido, calibración de extrusión, limpieza larga de boquilla, barrido de vibración ni nivelación: usa la malla guardada; el calentado de boquilla y la purga que van después se quedan) y lamina con capas de 0.28 mm (la primera sigue en 0.2). Usarlo solo con la misma placa, limpia y ya nivelada. |
 | `PRINT_POLL_SECONDS` | Cada cuánto pregunta por trabajos (10). |
 
 ### Como servicio
@@ -82,9 +82,10 @@ Prueba directa de la impresora, sin servidor ni pedido (así se hizo la primera 
 
 `print-agent/models/llavero.scad` es la placa de la primera impresión (redonda, con ojal y hueso calado; 31.6×40 mm, base 1.5 mm + letras 1 mm; el cuerpo está en `llavero-cuerpo.scad`) y toma `iniciales` (1 a 3 letras) como parámetro: `openscad -D 'iniciales="AB"' -o llavero-AB.stl llavero.scad`. Placa y portatarjetas quedan para después: sin su `.3mf` el trabajo termina en `error` con «no hay modelo laminado».
 
-Con `PRINT_BUILD_CMD=./bin/build-model.mjs` cada pedido se lamina con sus iniciales (OpenSCAD → Bambu Studio CLI, perfiles «0.24mm Standard @BBL P2S» y «Bambu PLA Basic», placa Textured PEI; se cambian con `PRINT_PROCESS` y `PRINT_FILAMENT`). Tarda unos 2 s. Prueba a mano: `PRINT_DEMO=on ./bin/build-model.mjs llavero PEL /tmp/llavero-PEL.3mf`. La placa estima 3 min 13 s con `PRINT_DEMO=on` y 9 min 50 s sin él (la primera impresión, con base de 2 mm, tardó 10 min 41 s). `models/llavero-PEL.3mf` y `llavero-PEL-demo.3mf` son la placa con PEL ya laminada.
+Con `PRINT_BUILD_CMD=./bin/build-model.mjs` cada pedido se lamina con sus iniciales (OpenSCAD → Bambu Studio CLI, perfiles «0.24mm Standard @BBL P2S» y «Bambu PLA Basic», placa Textured PEI; se cambian con `PRINT_PROCESS` y `PRINT_FILAMENT`). Tarda unos 2 s. Prueba a mano: `PRINT_DEMO=on ./bin/build-model.mjs llavero PEL /tmp/llavero-PEL.3mf`. Bambu Studio estima 3 min 13 s con `PRINT_DEMO=on` y 9 min 50 s sin él. Esa estimación no está impresa: la primera placa (CAN, base de 2 mm, con preparación) tardó 10 min 41 s. `models/llavero-PEL.3mf` y `llavero-PEL-demo.3mf` son la placa con PEL ya laminada.
 
 ## Qué está probado y qué no
 
+- Probado en la P2S (primera impresión, iniciales CAN, base de 2 mm): subida del `.3mf`, arranque por LAN, foto por RTSP y filamento de la ranura 4 del AMS. Terminó sin error en 10 min 41 s (preparación 6 min 56 s, impresión 3 min 45 s). La velocidad se puso a mano y la impresora reportó `spd_lvl` 2, que en esta escala es estándar, no sport.
 - Probado en pruebas automáticas (`npm run test:print`): creación única del trabajo, estados, error con aviso y sin reintento, latido/abandono, reclamo atómico, agente contra el servidor real con la impresora simulada, y el adaptador Bambu con MQTT/FTPS falsos.
-- **Sin probar con hardware:** el adaptador `BambuLanPrinter` (protocolo LAN de la comunidad), la foto por RTSP, la descarga del timelapse de la SD y el laminado real. Eso lo prueba el dueño en su Mac con la P2S; empezar con `PRINTER=sim` y luego `bambu`.
+- **Sin probar en la impresora:** el arranque rápido (sin nivelar, con la malla guardada), las capas de 0.28 mm, el cambio automático a sport (`print_speed` `3`) y la descarga del timelapse de la SD. Empezar con `PRINTER=sim` y luego `bambu`.

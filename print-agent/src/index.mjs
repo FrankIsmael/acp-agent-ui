@@ -1,6 +1,6 @@
 import { runForever } from './agent.mjs';
 import { createApi } from './api.mjs';
-import { BambuLanPrinter } from './bambu-lan.mjs';
+import { BambuLanPrinter, parseAmsTray } from './bambu-lan.mjs';
 import { fileModels, stubModels } from './models.mjs';
 import { SimulatedPrinter } from './simulator.mjs';
 
@@ -16,9 +16,17 @@ const need = (name) => {
 
 const api = createApi({ baseUrl: need('PRINT_SERVER_URL'), token: need('PRINT_AGENT_TOKEN') });
 const simulated = (env.PRINTER || 'sim') === 'sim';
+const amsTray = (() => {
+  try {
+    return parseAmsTray(env.PRINT_AMS_TRAY);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+})();
 const printer = simulated
   ? new SimulatedPrinter({ ticks: Number(env.SIM_TICKS || 3) })
-  : new BambuLanPrinter({ ip: need('BAMBU_IP'), serial: need('BAMBU_SERIAL'), accessCode: need('BAMBU_ACCESS_CODE'), demo: env.PRINT_DEMO === 'on', amsTray: env.PRINT_AMS_TRAY ? Number(env.PRINT_AMS_TRAY) : undefined });
+  : new BambuLanPrinter({ ip: need('BAMBU_IP'), serial: need('BAMBU_SERIAL'), accessCode: need('BAMBU_ACCESS_CODE'), demo: env.PRINT_DEMO === 'on', amsTray });
 const models = simulated ? stubModels() : fileModels({ dir: env.PRINT_MODELS_DIR || './models', buildCmd: env.PRINT_BUILD_CMD });
 
 const stop = new AbortController();

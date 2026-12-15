@@ -7,7 +7,7 @@
 // Retira antes la pieza anterior: nada comprueba que la placa esté libre.
 import { access, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { BambuLanPrinter } from '../src/bambu-lan.mjs';
+import { BambuLanPrinter, parseAmsTray } from '../src/bambu-lan.mjs';
 
 const env = process.env;
 const file = process.argv[2];
@@ -24,7 +24,14 @@ for (const k of ['BAMBU_IP', 'BAMBU_SERIAL', 'BAMBU_ACCESS_CODE']) {
 await access(file);
 
 const demo = env.PRINT_DEMO === 'on';
-const amsTray = env.PRINT_AMS_TRAY ? Number(env.PRINT_AMS_TRAY) : undefined;
+const amsTray = (() => {
+  try {
+    return parseAmsTray(env.PRINT_AMS_TRAY);
+  } catch (error) {
+    console.error(`[imprimir] ${error.message}`);
+    process.exit(1);
+  }
+})();
 const p = new BambuLanPrinter({ ip: env.BAMBU_IP, serial: env.BAMBU_SERIAL, accessCode: env.BAMBU_ACCESS_CODE, demo, amsTray });
 
 const t0 = Date.now();

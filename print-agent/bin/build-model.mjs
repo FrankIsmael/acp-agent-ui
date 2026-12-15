@@ -45,6 +45,7 @@ export function fastStart(gcode) {
   };
   let g = cut(gcode, ';=====printer start sound', ';=====printer start sound ===================');
   // Calibración de extrusión, enfriar/limpiar boquilla, barrido de vibración y nivelación → sólo malla guardada.
+  // El corte termina en «bed leveling end»: el calentado de boquilla y la purga que el perfil de la P2S pone después se quedan.
   g = cut(g, ';===== auto extrude cali start', ';===== bed leveling end ================================', [
     ';===== demo: sin nivelar, usa la malla de la última nivelación =====',
     '  M1002 gcode_claim_action : 54',
@@ -78,7 +79,10 @@ async function main([pieza, iniciales, out]) {
     cfg.from = 'system';
     if (kind === 'process') cfg.curr_bed_type = 'Textured PEI Plate';
     // Demo: capas de 0.28 (máximo de la boquilla 0.4); la primera se queda en 0.2 para que pegue bien.
-    if (kind === 'process' && demo) cfg.layer_height = '0.28';
+    if (kind === 'process' && demo) {
+      cfg.layer_height = '0.28';
+      cfg.initial_layer_print_height = '0.2';
+    }
     if (kind === 'machine' && demo) cfg.machine_start_gcode = fastStart(cfg.machine_start_gcode);
     files[kind] = join(work, `${kind}.json`);
     await writeFile(files[kind], JSON.stringify(cfg));

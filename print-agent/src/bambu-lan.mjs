@@ -10,6 +10,13 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const RUNNING = new Set(['PREPARE', 'SLICING', 'RUNNING', 'PAUSE']);
 
+/** Ranura del AMS (entero desde 0). Sin valor: carrete externo. */
+export function parseAmsTray(raw) {
+  if (raw == null || raw === '') return undefined;
+  if (!/^\d+$/.test(raw)) throw new Error(`PRINT_AMS_TRAY inválida: ${raw} (entero desde 0)`);
+  return Number(raw);
+}
+
 export class BambuLanPrinter {
   constructor({ ip, serial, accessCode, mqttConnect, ftpFactory, startTimeoutMs = 90_000, now = Date.now, log = console, ffmpeg = 'ffmpeg', demo = false, amsTray }) {
     if (!ip || !serial || !accessCode) throw new Error('faltan BAMBU_IP, BAMBU_SERIAL o BAMBU_ACCESS_CODE');
@@ -72,7 +79,7 @@ export class BambuLanPrinter {
         flow_cali: false,
         vibration_cali: !this.demo,
         layer_inspect: false,
-        use_ams: true,
+        use_ams: this.amsTray !== undefined, // sin ranura: carrete externo, como antes
         ...(this.amsTray !== undefined && { ams_mapping: [this.amsTray] }), // ranura del AMS, contando desde 0
         project_id: '0',
         profile_id: '0',
@@ -95,7 +102,8 @@ export class BambuLanPrinter {
     const state = this.print.gcode_state;
     if (state === 'FINISH') return { state: 'finished' };
     if (state === 'FAILED') return { state: 'failed', reason: `la impresora reportó fallo${this.print.print_error ? ` (código ${this.print.print_error})` : ''}` };
-    // Modo demo: velocidad «sport». Se manda ya en la primera capa, porque el G-code de arranque la reinicia.
+    // Modo demo: velocidad «sport» (print_speed: 1 silencio, 2 estándar, 3 sport, 4 ludicrous; spd_lvl usa la misma escala).
+    // Se manda ya en la primera capa, porque el G-code de arranque la reinicia.
     // Al arrancar la impresora aún reporta la capa del trabajo anterior: sólo vale la 1 después de ver la 0.
     if (this.print.layer_num === 0) this.sawLayerZero = true;
     if (this.speedPending && this.sawLayerZero && state === 'RUNNING' && this.print.layer_num >= 1) {
