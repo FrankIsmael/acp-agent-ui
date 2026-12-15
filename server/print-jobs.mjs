@@ -181,7 +181,9 @@ export function printRouter({
     const job = db().jobByMediaToken(req.params.token);
     const path = req.params.kind === 'foto' ? job?.foto_path : req.params.kind === 'timelapse' ? job?.timelapse_path : undefined;
     if (!path) return res.status(404).json({ error: 'no disponible' });
-    res.type(req.params.kind === 'foto' ? job.foto_type : 'video/mp4').sendFile(path);
+    // La ruta sale de la base, no de la petición. `allow` porque por default vive en `.data/` y
+    // sendFile responde 404 a toda ruta con una carpeta que empiece con punto.
+    res.type(req.params.kind === 'foto' ? job.foto_type : 'video/mp4').sendFile(path, { dotfiles: 'allow' });
   });
 
   return router;

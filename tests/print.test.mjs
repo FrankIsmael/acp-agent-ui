@@ -32,7 +32,7 @@ async function setup({ txStatus = 'PAID', notify, staleMs = 300_000, agentTokens
       return { id, status, amount: order.amount_cents / 100 };
     },
   };
-  const print = printRouter({ db: () => db, notify: send, pedidosToken: TOKEN, agentTokens, mediaDir: mkdtempSync(join(tmpdir(), 'media-')), publicUrl, staleMs, simulatedAgents, log: quiet });
+  const print = printRouter({ db: () => db, notify: send, pedidosToken: TOKEN, agentTokens, mediaDir: join(mkdtempSync(join(tmpdir(), 'media-')), '.data', 'print-media'), publicUrl, staleMs, simulatedAgents, log: quiet });
   const app = express()
     .use(peyRouter({ db: () => db, pey, notify: async () => {}, pedidosToken: TOKEN, webhookSecret: SECRET, log: quiet }))
     .use(print);
@@ -232,6 +232,10 @@ test('subida de medios: tipo y tamaño validados, sólo el agente dueño del tra
   assert.equal((await put('../x', Buffer.from('jpg'), 'image/jpeg')).status, 404);
   assert.equal((await put('foto', Buffer.from('jpg'), 'image/jpeg')).status, 200);
   assert.equal(readFileSync(t.jobs()[0].foto_path, 'utf8'), 'jpg');
+  // La carpeta real es `.data/…`: la liga del cliente tiene que servirla aunque empiece con punto.
+  const served = await fetch(`${t.base}/api/print/media/${t.jobs()[0].media_token}/foto`);
+  assert.equal(served.status, 200);
+  assert.equal(await served.text(), 'jpg');
   await t.close();
 });
 
