@@ -45,6 +45,7 @@ export async function runOnce({
     }
     await uploadMedia({ api, printer, job, log });
     await api.report(job.numRef, 'terminado');
+    log.log(`[agente] trabajo ${job.numRef} reportado terminado`);
   } catch (error) {
     log.error(`[agente] trabajo ${job.numRef} en error: ${error.message}`);
     await api.report(job.numRef, 'error', error.message).catch((reportError) => {
@@ -63,7 +64,12 @@ async function uploadMedia({ api, printer, job, log }) {
   ]) {
     try {
       const buffer = await get();
-      if (buffer?.length) await api.upload(job.numRef, kind, buffer, type);
+      if (!buffer?.length) {
+        log.log(`[agente] ${kind} de ${job.numRef}: no hay archivo que subir`);
+        continue;
+      }
+      await api.upload(job.numRef, kind, buffer, type);
+      log.log(`[agente] ${kind} de ${job.numRef}: subido (${buffer.length} bytes)`);
     } catch (error) {
       log.warn(`[agente] ${kind} de ${job.numRef} no disponible: ${error.message}`);
     }

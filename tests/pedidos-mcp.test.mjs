@@ -284,6 +284,26 @@ test('estado_pedido: sólo { estado }; pending → paid (webhook) → imprimiend
   }
 });
 
+test('estado_pedido: ya terminado da las ligas de lo que el agente subió; antes, no', async () => {
+  const t = await setup({ publicUrl: 'https://t.example/' });
+  try {
+    const { numRef } = (await t.call('crear_pedido', { pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).structuredContent;
+    assert.equal((await t.webhook({ type: 'codi.qr.payment_received', amount: 20, codiQrId: 'qr1', numRef, transactionId: 'TXN1' })).status, 200);
+    const { order_id: orderId } = t.db.claimNextJob('p2s');
+    t.db.setJobMedia(numRef, 'foto', '/tmp/foto.jpg', 'image/jpeg');
+    const estado = async () => (await t.call('estado_pedido', { numRef })).structuredContent;
+    assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'imprimiendo' }).ok, true);
+    assert.deepEqual(await estado(), { estado: 'imprimiendo' });
+    assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'terminado' }).ok, true);
+    const liga = `https://t.example/api/print/media/${t.db.job(orderId).media_token}`;
+    assert.deepEqual(await estado(), { estado: 'terminado', fotoUrl: `${liga}/foto` });
+    t.db.setJobMedia(numRef, 'timelapse', '/tmp/video.mp4', 'video/mp4');
+    assert.deepEqual(await estado(), { estado: 'terminado', fotoUrl: `${liga}/foto`, timelapseUrl: `${liga}/timelapse` });
+  } finally {
+    await t.close();
+  }
+});
+
 test('ninguna herramienta marca pagado ni encola impresión, aunque se lo pidan en los argumentos', async () => {
   const t = await setup();
   try {

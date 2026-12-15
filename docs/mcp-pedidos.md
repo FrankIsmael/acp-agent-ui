@@ -9,7 +9,7 @@ El servidor Express expone `POST /mcp` para que el agente de Ghosty que atiende 
 | `listar_catalogo` | — | `piezas`: `llavero`, `placa` y `portatarjetas` con `precio` en MXN (de `PEY_PRECIOS`). |
 | `cotizar` | `pieza`, `iniciales` | `precio` y `resumen`. No cobra ni crea pedido. |
 | `crear_pedido` | `pieza`, `iniciales`, `ghostyRef` | `orderId`, `numRef`, `monto`, `qrString`, `expiraEnSegundos`, el QR como imagen PNG y, con `PUBLIC_URL`, `qrUrl`. |
-| `estado_pedido` | `numRef` | Sólo `{ "estado": … }`: `pending`, `paid`, `imprimiendo`, `terminado` o `error`. |
+| `estado_pedido` | `numRef` | `{ "estado": … }`: `pending`, `paid`, `imprimiendo`, `terminado` o `error`. Con `terminado`, además `fotoUrl` y `timelapseUrl` si el agente los subió y hay `PUBLIC_URL`. |
 
 - Validan igual que `POST /api/pedidos` (`validateOrder`): una pieza desconocida o iniciales que no sean de 1 a 3 letras dan un error legible (`isError: true`, «Entrada inválida: …») y no se crea orden.
 - `crear_pedido` usa el mismo `orderService` de `server/pey-orders.mjs` que `/api/pedidos` y `/api/pedidos/web`, así que el cobro es el mismo. `ghostyRef` es la conversación donde llegan los avisos «Pago confirmado» y «Pieza lista»; no puede empezar con `web:` ni ser `.` o `..`. Para que el aviso de entrada (ver `docs/avisos-whatsapp.md`) llegue a la conversación debe ser una referencia que Ghosty reconozca: `wa:<teléfono>` (lada incluida, sólo dígitos) o el id de la tarjeta.
