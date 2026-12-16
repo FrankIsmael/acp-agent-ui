@@ -10,8 +10,10 @@ import QRCode from 'qrcode';
 export const PIEZAS = ['llavero', 'placa', 'portatarjetas', 'nave'];
 // Piezas que ya vienen con su texto en el modelo: no llevan iniciales (se guardan vacías).
 export const SIN_INICIALES = ['nave'];
-/** Piezas que se pueden pedir ahora: la nave (demo del video) sólo con PEY_NAVE=on. */
-export const piezasActivas = (env = process.env) => PIEZAS.filter((p) => p !== 'nave' || env.PEY_NAVE === 'on');
+/** La nave fue la pieza del video demo y está apagada: no se lista ni se puede pedir, aunque PEY_NAVE=on. Para reactivarla, pon true. */
+export const NAVE_HABILITADA = false;
+/** Piezas que se pueden pedir ahora. */
+export const piezasActivas = (env = process.env, nave = NAVE_HABILITADA) => PIEZAS.filter((p) => p !== 'nave' || (nave && env.PEY_NAVE === 'on'));
 /** «llavero PEL» o, sin iniciales, «nave». */
 export const etiqueta = (pieza, iniciales) => [pieza, iniciales].filter(Boolean).join(' ');
 const INICIALES = /^[A-Z]{1,3}$/;

@@ -110,16 +110,10 @@ test('tablas pey_orders, pey_webhook_events, y print_jobs en :memory:', () => {
   db.close();
 });
 
-test('la nave no se puede pedir sin PEY_NAVE=on', () => {
-  assert.equal(validateOrder({ pieza: 'nave', ghostyRef: 'wa:521' }).ok, false);
-});
-
-test('la nave no lleva iniciales: se aceptan vacías y se ignoran las que manden', (t) => {
+test('la nave no se puede pedir (apagada), ni con PEY_NAVE=on', (t) => {
   process.env.PEY_NAVE = 'on';
   t.after(() => delete process.env.PEY_NAVE);
-  const value = { pieza: 'nave', iniciales: '', ghostyRef: 'wa:521' };
-  assert.deepEqual(validateOrder({ pieza: 'nave', ghostyRef: 'wa:521' }), { ok: true, value });
-  assert.deepEqual(validateOrder({ pieza: 'Nave', iniciales: 'PL', ghostyRef: 'wa:521' }), { ok: true, value });
+  assert.equal(validateOrder({ pieza: 'nave', ghostyRef: 'wa:521' }).ok, false);
 });
 
 test('validación: pieza conocida, iniciales A-Z de 1 a 3 (a mayúsculas) y ghostyRef', () => {

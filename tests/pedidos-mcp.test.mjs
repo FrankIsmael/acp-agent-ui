@@ -109,12 +109,12 @@ test('listar_catalogo: las tres piezas de #2 con su precio', async () => {
   }
 });
 
-test('listar_catalogo: la nave sólo aparece con PEY_NAVE=on', async () => {
+test('listar_catalogo: la nave no aparece ni con PEY_NAVE=on (apagada en el código)', async () => {
   process.env.PEY_NAVE = 'on';
   const t = await setup();
   try {
     const result = await t.call('listar_catalogo', {});
-    assert.deepEqual(result.structuredContent.piezas.map((p) => p.pieza), ['llavero', 'placa', 'portatarjetas', 'nave']);
+    assert.deepEqual(result.structuredContent.piezas.map((p) => p.pieza), ['llavero', 'placa', 'portatarjetas']);
   } finally {
     delete process.env.PEY_NAVE;
     await t.close();
