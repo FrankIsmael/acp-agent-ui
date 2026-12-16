@@ -146,9 +146,9 @@ test('flujo completo con el aviso de entrada (pago y pieza lista): Idempotency-K
     assert.ok(foto.status < 300, `foto ${foto.status}`);
     assert.equal((await t.post(`/api/agent/jobs/${numRef}/estado`, { estado: 'terminado' }, AGENT)).status, 200);
     await new Promise((r) => setTimeout(r, 800));
-    assert.equal(calls.length, 2);
-    assert.deepEqual(calls.map((c) => c.init.headers['Idempotency-Key']), [`${numRef}-paid`, `${numRef}-terminado`]);
-    const [paid, listo] = calls.map((c) => JSON.parse(c.init.body));
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls.map((c) => c.init.headers['Idempotency-Key']), [`${numRef}-paid`, `${numRef}-imprimiendo`, `${numRef}-terminado`]);
+    const [paid, , listo] = calls.map((c) => JSON.parse(c.init.body));
     assert.deepEqual(paid, { ghostyRef: PHONE_REF, status: 'paid', numRef });
     assert.equal(listo.status, 'terminado');
     assert.match(listo.photoUrl, /^https:\/\/t\.example\/api\/print\/media\/\S+\/foto$/);

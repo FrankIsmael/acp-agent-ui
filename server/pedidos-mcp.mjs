@@ -98,6 +98,7 @@ export function pedidosTools({ db, pey, log = console, prices, renderQr, publicU
       if (!/^\d{7}$/.test(numRef)) return fail('Entrada inválida: numRef son 7 dígitos');
       const estado = orderEstado(db(), numRef);
       if (!estado) return fail('No existe un pedido con ese numRef');
+      if (estado === 'imprimiendo' && publicUrl) return ok({ estado, enVivoUrl: `${publicUrl.replace(/\/$/, '')}/en-vivo` });
       if (estado !== 'terminado') return ok({ estado });
       // La foto y el video son del cliente: saber el folio no basta, se pide su ghostyRef.
       const order = db().orderByNumRef(numRef);

@@ -13,6 +13,8 @@ import { peyRouter, signWebhook } from '../server/pey-orders.mjs';
 import { parseAgentTokens, printRouter } from '../server/print-jobs.mjs';
 import { SIM_AGENT, simulateOnce, simulatorAgent, simulatorEnabled } from '../server/print-sim.mjs';
 
+// Avisos finales (terminado/error/paid); el de «imprimiendo» se cuenta aparte.
+const finales = (sent) => sent.filter((m) => m.aviso?.tipo !== "imprimiendo");
 const TOKEN = 'token-de-pedidos-123';
 const SECRET = `whsec_${Buffer.from('secreto-de-pey-para-pruebas').toString('base64')}`;
 const AGENT = 'token-agente-mac';
@@ -115,9 +117,9 @@ test('el agente toma, imprime y termina: aviso «Tu llavero AB está lista» con
   const row = t.jobs()[0];
   assert.equal(row.estado, 'terminado');
   assert.ok(row.foto_path && row.timelapse_path);
-  assert.equal(t.sent.length, 1);
-  assert.equal(t.sent[0].ghostyRef, 'g-1');
-  const [first, ...links] = t.sent[0].text.split('\n');
+  assert.equal(finales(t.sent).length, 1);
+  assert.equal(finales(t.sent)[0].ghostyRef, 'g-1');
+  const [first, ...links] = finales(t.sent)[0].text.split('\n');
   assert.equal(first, 'Tu llavero AB está lista');
   assert.equal(links.length, 2);
   // El enlace del cliente sirve la foto sin credenciales.
@@ -141,9 +143,9 @@ test('si la impresora falla queda en error con motivo, el cliente recibe aviso y
   const row = t.jobs()[0];
   assert.equal(row.estado, 'error');
   assert.match(row.motivo, /no aceptó el trabajo/);
-  assert.equal(t.sent.length, 1);
-  assert.match(t.sent[0].text, /No pudimos imprimir tu llavero AB/);
-  assert.match(t.sent[0].text, new RegExp(order.numRef));
+  assert.equal(finales(t.sent).length, 1);
+  assert.match(finales(t.sent)[0].text, /No pudimos imprimir tu llavero AB/);
+  assert.match(finales(t.sent)[0].text, new RegExp(order.numRef));
   // Ni otro agente ni el mismo lo vuelven a tomar; un reporte tardío no lo revive.
   assert.equal((await t.agent('/api/agent/jobs/next', {}, 'token-agente-mini')).status, 204);
   assert.equal((await t.agent('/api/agent/jobs/next')).status, 204);
@@ -205,7 +207,7 @@ test('un trabajo tomado sin imprimir vuelve a la cola; uno que ya imprimía pasa
   assert.equal(failed.length, 1);
   assert.equal(t.jobs()[0].estado, 'error');
   assert.match(t.jobs()[0].motivo, /dejó de reportar/);
-  assert.equal(t.sent.length, 1);
+  assert.equal(finales(t.sent).length, 1);
   assert.equal((await t.agent('/api/agent/jobs/next')).status, 204); // no se reimprime solo
   await t.close();
 });
@@ -268,13 +270,27 @@ test('simulador interno: pago → trabajo → terminado, un aviso que dice «imp
     const [job] = s.jobs();
     assert.equal(job.estado, 'terminado');
     assert.equal(job.claimed_by, SIM_AGENT);
-    assert.equal(s.sent.length, 1);
-    assert.equal(s.sent[0].text, `Tu llavero AB está lista (impresión simulada, folio ${order.numRef})`);
+    assert.equal(finales(s.sent).length, 1);
+    assert.equal(finales(s.sent)[0].text, `Tu llavero AB está lista (impresión simulada, folio ${order.numRef})`);
     assert.equal(await simulateOnce({ baseUrl: s.base, token: sim.token, printMs: 0, log: quiet }), null);
     assert.equal((await s.agent('/api/agent/jobs/next', {}, 'otro-token')).status, 401);
   } finally {
     await s.close();
   }
+});
+
+test('al empezar a imprimir el cliente recibe un solo aviso «imprimiendo»', async () => {
+  const t = await setup();
+  const order = await t.newOrder();
+  await t.webhook(order);
+  const { numRef } = await (await t.agent('/api/agent/jobs/next')).json();
+  assert.equal((await t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'imprimiendo' })).status, 200);
+  assert.equal((await t.agent(`/api/agent/jobs/${numRef}/estado`, { estado: 'imprimiendo' })).status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const avisos = t.sent.filter((m) => m.aviso.tipo === 'imprimiendo');
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0].text, /Ya estamos imprimiendo tu llavero AB/);
+  await t.close();
 });
 
 test('el reporte final del agente responde sin esperar el aviso al cliente (segundo plano)', async () => {
@@ -289,8 +305,8 @@ test('el reporte final del agente responde sin esperar el aviso al cliente (segu
     new Promise((_, reject) => setTimeout(() => reject(new Error('el reporte esperó al aviso')), 2000)),
   ]);
   assert.equal(done.status, 200);
-  assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0].aviso, { tipo: 'terminado', folio: numRef, pieza: 'llavero', simulado: false });
+  assert.equal(finales(sent).length, 1);
+  assert.deepEqual(finales(sent)[0].aviso, { tipo: 'terminado', folio: numRef, pieza: 'llavero', simulado: false });
   await t.close();
 });
 

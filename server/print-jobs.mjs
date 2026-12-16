@@ -35,6 +35,12 @@ export function readyMessage(job, links = {}, { simulado = false } = {}) {
   return lines.join('\n');
 }
 
+export function printingMessage(job, enVivoUrl) {
+  const lines = [`Ya estamos imprimiendo tu ${job.pieza} ${job.iniciales} (folio ${job.num_ref}). Te aviso cuando esté lista.`];
+  if (enVivoUrl) lines.push(`Mira la impresora en vivo: ${enVivoUrl}`);
+  return lines.join('\n');
+}
+
 export function errorMessage(job) {
   return `No pudimos imprimir tu ${job.pieza} ${job.iniciales}: la impresora falló o no respondió. Tu pago está registrado (folio ${job.num_ref}) y lo revisamos; no se vuelve a intentar solo.`;
 }
@@ -130,10 +136,22 @@ export function printRouter({
     const estado = req.body?.estado;
     if (!ESTADOS_AGENTE.includes(estado)) return res.status(400).json({ error: `estado debe ser ${ESTADOS_AGENTE.join('|')}` });
     const motivo = estado === 'error' ? String(req.body?.motivo || 'sin motivo').slice(0, MAX_MOTIVO) : undefined;
+    const previo = db().job(req.params.numRef)?.estado;
     const result = db().reportJob({ numRef: req.params.numRef, agent: req.agent, estado, motivo });
     if (!result.ok) {
       const status = { no_existe: 404, ajeno: 403, cerrado: 409 }[result.code];
       return res.status(status).json({ error: result.code });
+    }
+    if (estado === 'imprimiendo' && previo === 'en_cola') {
+      // Sólo la primera vez: el reporte repetido de 'imprimiendo' (heartbeat) no vuelve a avisar.
+      const { job } = result;
+      log.log?.(`[print] trabajo ${job.num_ref} imprimiendo`);
+      const enVivoUrl = publicUrl ? `${publicUrl.replace(/\/$/, '')}/en-vivo` : undefined;
+      void notify({
+        ghostyRef: job.ghosty_ref,
+        text: printingMessage(job, enVivoUrl),
+        aviso: { tipo: 'imprimiendo', folio: job.num_ref, pieza: job.pieza, ...(enVivoUrl ? { enVivoUrl } : {}) },
+      }).catch((error) => log.error(`[print] trabajo ${job.num_ref} imprimiendo, pero no se avisó al cliente: ${error.message}`));
     }
     if (result.final) {
       const { job } = result;

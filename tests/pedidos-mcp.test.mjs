@@ -293,7 +293,7 @@ test('estado_pedido: ya terminado da las ligas sólo con el ghostyRef del pedido
     t.db.setJobMedia(numRef, 'foto', '/tmp/foto.jpg', 'image/jpeg');
     const estado = async (ghostyRef = 'wa:1') => (await t.call('estado_pedido', { numRef, ghostyRef })).structuredContent;
     assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'imprimiendo' }).ok, true);
-    assert.deepEqual(await estado(), { estado: 'imprimiendo' });
+    assert.deepEqual(await estado(), { estado: 'imprimiendo', enVivoUrl: 'https://t.example/en-vivo' });
     assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'terminado' }).ok, true);
     const liga = `https://t.example/api/print/media/${t.db.job(orderId).media_token}`;
     assert.deepEqual(await estado(), { estado: 'terminado', fotoUrl: `${liga}/foto` });

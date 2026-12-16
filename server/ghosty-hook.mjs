@@ -7,11 +7,11 @@ import { isWebRef } from './pey-orders.mjs';
 const TIMEOUT_MS = 15_000;
 const RETRY_DELAYS_MS = [1_000, 4_000];
 // Estado del trabajo en el servidor → status del aviso.
-const STATUS = { pagado: 'paid', terminado: 'terminado', error: 'error' };
+const STATUS = { pagado: 'paid', imprimiendo: 'imprimiendo', terminado: 'terminado', error: 'error' };
 
 /** Cuerpo del aviso: sólo la referencia, el estado, el folio y las ligas; sin teléfono ni iniciales. */
 export function hookBody({ ghostyRef, aviso }) {
-  const { tipo, folio, fotoUrl, timelapseUrl, confirmUrl, simulado } = aviso ?? {};
+  const { tipo, folio, fotoUrl, timelapseUrl, confirmUrl, enVivoUrl, simulado } = aviso ?? {};
   return {
     ghostyRef,
     status: STATUS[tipo] ?? tipo,
@@ -19,6 +19,7 @@ export function hookBody({ ghostyRef, aviso }) {
     ...(fotoUrl ? { photoUrl: fotoUrl } : {}),
     ...(timelapseUrl ? { trackingUrl: timelapseUrl } : {}),
     ...(confirmUrl ? { confirmUrl } : {}),
+    ...(enVivoUrl ? { enVivoUrl } : {}),
     ...(simulado ? { simulado: true } : {}),
   };
 }
