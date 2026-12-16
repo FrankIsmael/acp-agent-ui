@@ -1,14 +1,15 @@
 # Avisos al cliente en su WhatsApp (avisos de entrada)
 
-Cuando Pey confirma un pago y cuando termina (o falla) una impresión, el servidor llama a un **aviso de entrada** de Ghosty: una liga con llave, por agente. Ghosty despierta a tu agente en la **misma conversación de WhatsApp** del cliente y le escribe siguiendo la instrucción del aviso. Código: `server/ghosty-hook.mjs`.
+Cuando Pey confirma un pago, cuando empieza a imprimir, y cuando termina (o falla) una impresión, el servidor llama a un **aviso de entrada** de Ghosty: una liga con llave, por agente. Ghosty despierta a tu agente en la **misma conversación de WhatsApp** del cliente y le escribe siguiendo la instrucción del aviso. Código: `server/ghosty-hook.mjs`.
 
 Reemplaza al turno de partner (`/api/v2/partner/turns`, `GHOSTY_PARTNER_KEY*`) y al reply del tablero con OAuth2 (`GHOSTY_OAUTH_*`, `GHOSTY_AGENT_ID`, `GHOSTY_NOTIFY_MODE`): ya no hacen falta ni el client ID ni el refresh token.
 
 ## 1. Crear el aviso
 
-En el agente: **Avanzado → Avisos de entrada → Abrir → Nuevo aviso**. Un solo aviso sirve para los tres estados porque el servidor manda `status`; la instrucción dice qué hacer con cada uno:
+En el agente: **Avanzado → Avisos de entrada → Abrir → Nuevo aviso**. Un solo aviso sirve para los cuatro estados (`paid`, `imprimiendo`, `terminado`, `error`) porque el servidor manda `status`; la instrucción dice qué hacer con cada uno:
 
 - `paid`: «Avísale que su pago quedó confirmado y que su pedido entra a la cola; puede escribirte “¿cómo va?”».
+- `imprimiendo`: «Avísale que ya están imprimiendo su pieza (folio) y mándale la liga `enVivoUrl` (la cámara en vivo de /en-vivo)». Sale una sola vez, cuando el agente de impresión reporta el arranque.
 - `terminado`: «Avísale que su pieza está lista; si viene `photoUrl` mándala como imagen y comparte `trackingUrl`; mándale su recibo en PDF».
 - `error`: «Dile con empatía que no pudimos imprimir, que su pago está registrado y que una persona lo revisa».
 - `cama` (va a ti, el dueño, no al cliente): «La impresora terminó y espera. Manda la liga `confirmUrl` tal cual y pide retirar la pieza de la cama cuando haya enfriado. No digas que ya quedó confirmada».
