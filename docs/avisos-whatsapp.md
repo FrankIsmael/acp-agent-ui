@@ -11,6 +11,8 @@ En el agente: **Avanzado → Avisos de entrada → Abrir → Nuevo aviso**. Un s
 - `paid`: «Avísale que su pago quedó confirmado y que su pedido entra a la cola; puede escribirte “¿cómo va?”».
 - `imprimiendo`: «Avísale que ya están imprimiendo su pieza (folio) y mándale la liga `enVivoUrl` (la cámara en vivo de /en-vivo)». Sale una sola vez, cuando el agente de impresión reporta el arranque.
 - `terminado`: «Avísale que su pieza está lista; si viene `photoUrl` mándala como imagen y comparte `trackingUrl`; mándale su recibo en PDF».
+  - La foto va como **imagen suelta, no plantilla**, igual que el QR. Nunca con una plantilla que lleve imagen en el encabezado: Meta la rechaza si pesa más de 5 MB o no es JPG/PNG. El tope de la foto en el servidor es 5 MB (`server/print-jobs.mjs`).
+  - Si la foto no se puede mandar, no digas que se mandó: anota «foto pendiente» en la tarjeta y pasa el caso a una persona. Sigue con el mensaje de «ya está listo», el timelapse y el recibo.
 - `error`: «Dile con empatía que no pudimos imprimir, que su pago está registrado y que una persona lo revisa».
 - `cama` (va a ti, el dueño, no al cliente): «La impresora terminó y espera. Manda la liga `confirmUrl` tal cual y pide retirar la pieza de la cama cuando haya enfriado. No digas que ya quedó confirmada».
 
