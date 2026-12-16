@@ -110,6 +110,12 @@ test('tablas pey_orders, pey_webhook_events, y print_jobs en :memory:', () => {
   db.close();
 });
 
+test('la nave no lleva iniciales: se aceptan vacías y se ignoran las que manden', () => {
+  const value = { pieza: 'nave', iniciales: '', ghostyRef: 'wa:521' };
+  assert.deepEqual(validateOrder({ pieza: 'nave', ghostyRef: 'wa:521' }), { ok: true, value });
+  assert.deepEqual(validateOrder({ pieza: 'Nave', iniciales: 'PL', ghostyRef: 'wa:521' }), { ok: true, value });
+});
+
 test('validación: pieza conocida, iniciales A-Z de 1 a 3 (a mayúsculas) y ghostyRef', () => {
   assert.deepEqual(validateOrder({ pieza: 'Llavero', iniciales: 'abc', ghostyRef: 'wa:521' }), {
     ok: true,
@@ -335,11 +341,11 @@ test('webhook sin_confirmar se reintenta con el mismo id y paga cuando Pey ya co
 test('PEY_PRECIOS: default de $20, válido y mal formado sin tronar', () => {
   const warns = [];
   const log = { warn: (m) => warns.push(m) };
-  assert.deepEqual(pricesFromEnv(undefined, log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
-  assert.deepEqual(pricesFromEnv('{"llavero":0.01}', log), { llavero: 1, placa: 2000, portatarjetas: 2000 });
-  assert.deepEqual(pricesFromEnv('{no es json', log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
-  assert.deepEqual(pricesFromEnv('[1]', log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
-  assert.deepEqual(pricesFromEnv('{"placa":"abc"}', log), { llavero: 2000, placa: 2000, portatarjetas: 2000 });
+  assert.deepEqual(pricesFromEnv(undefined, log), { llavero: 2000, placa: 2000, portatarjetas: 2000, nave: 2000 });
+  assert.deepEqual(pricesFromEnv('{"llavero":0.01}', log), { llavero: 1, placa: 2000, portatarjetas: 2000, nave: 2000 });
+  assert.deepEqual(pricesFromEnv('{no es json', log), { llavero: 2000, placa: 2000, portatarjetas: 2000, nave: 2000 });
+  assert.deepEqual(pricesFromEnv('[1]', log), { llavero: 2000, placa: 2000, portatarjetas: 2000, nave: 2000 });
+  assert.deepEqual(pricesFromEnv('{"placa":"abc"}', log), { llavero: 2000, placa: 2000, portatarjetas: 2000, nave: 2000 });
   assert.equal(warns.length, 3);
 });
 

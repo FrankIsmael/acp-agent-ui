@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import express from 'express';
-import { bearerOk } from './pey-orders.mjs';
+import { bearerOk, etiqueta } from './pey-orders.mjs';
 
 // Cola de impresión para la Bambu Lab P2S. El servidor NO habla con la impresora: un agente
 // en la red local (print-agent/) pregunta por el siguiente trabajo, lo imprime y reporta estados,
@@ -29,20 +29,20 @@ export function parseAgentTokens(raw) {
 }
 
 export function readyMessage(job, links = {}, { simulado = false } = {}) {
-  const lines = [simulado ? `Tu ${job.pieza} ${job.iniciales} está lista (impresión simulada, folio ${job.num_ref})` : `Tu ${job.pieza} ${job.iniciales} está lista`];
+  const lines = [simulado ? `Tu ${etiqueta(job.pieza, job.iniciales)} está lista (impresión simulada, folio ${job.num_ref})` : `Tu ${etiqueta(job.pieza, job.iniciales)} está lista`];
   if (links.foto) lines.push(`Foto: ${links.foto}`);
   if (links.timelapse) lines.push(`Timelapse: ${links.timelapse}`);
   return lines.join('\n');
 }
 
 export function printingMessage(job, enVivoUrl) {
-  const lines = [`Ya estamos imprimiendo tu ${job.pieza} ${job.iniciales} (folio ${job.num_ref}). Te aviso cuando esté lista.`];
+  const lines = [`Ya estamos imprimiendo tu ${etiqueta(job.pieza, job.iniciales)} (folio ${job.num_ref}). Te aviso cuando esté lista.`];
   if (enVivoUrl) lines.push(`Mira la impresora en vivo: ${enVivoUrl}`);
   return lines.join('\n');
 }
 
 export function errorMessage(job) {
-  return `No pudimos imprimir tu ${job.pieza} ${job.iniciales}: la impresora falló o no respondió. Tu pago está registrado (folio ${job.num_ref}) y lo revisamos; no se vuelve a intentar solo.`;
+  return `No pudimos imprimir tu ${etiqueta(job.pieza, job.iniciales)}: la impresora falló o no respondió. Tu pago está registrado (folio ${job.num_ref}) y lo revisamos; no se vuelve a intentar solo.`;
 }
 
 function publicJob(job) {

@@ -111,3 +111,7 @@ Con `PRINT_BUILD_CMD=./bin/build-model.mjs` cada pedido se lamina con sus inicia
 - Probado en la P2S (primera impresión, iniciales CAN, base de 2 mm): subida del `.3mf`, arranque por LAN, foto por RTSP y filamento de la ranura 4 del AMS. Terminó sin error en 10 min 41 s (preparación 6 min 56 s, impresión 3 min 45 s). La velocidad se puso a mano y la impresora reportó `spd_lvl` 2, que en esta escala es estándar, no sport.
 - Probado en pruebas automáticas (`npm run test:print`): creación única del trabajo, estados, error con aviso y sin reintento, latido/abandono, reclamo atómico, agente contra el servidor real con la impresora simulada, y el adaptador Bambu con MQTT/FTPS falsos.
 - **Sin probar en la impresora:** el arranque rápido (sin nivelar, con la malla guardada), las capas de 0.28 mm, el cambio automático a sport (`print_speed` `3`) y la descarga del timelapse de la SD. Empezar con `PRINTER=sim` y luego `bambu`.
+
+## Pieza `nave` (demo en video, rama `demo/starship`)
+
+La nave espacial no lleva iniciales (el texto «P Lab» ya está en el modelo). `print-agent/models/starship-spacial.3mf` viene sin laminar: `build-model.mjs` lo lamina con Bambu Studio CLI sin OpenSCAD (`build-model.mjs nave - salida.3mf`). Con `PRINT_DEMO=on`: 296 capas de 0.28 mm, unos 22 min, 82.8 mm de alto, 7.8 g de PLA. Sin `PRINT_BUILD_CMD` se imprime `models/nave.3mf` (laminada sin recortes de arranque; los `.3mf` están en `.gitignore`, se regenera con el comando anterior). Instrucciones de Ghosty: `print-agent/ghosty-instructions-v2.md`.

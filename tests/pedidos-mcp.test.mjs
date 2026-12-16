@@ -89,7 +89,7 @@ test('initialize y tools/list: exactamente las cuatro herramientas, con descripc
       assert.ok(tool.description.length > 40, tool.name);
       assert.equal(tool.inputSchema.type, 'object');
     }
-    assert.deepEqual(tools.find((tool) => tool.name === 'crear_pedido').inputSchema.required, ['pieza', 'iniciales', 'ghostyRef']);
+    assert.deepEqual(tools.find((tool) => tool.name === 'crear_pedido').inputSchema.required, ['pieza', 'ghostyRef']);
     assert.equal((await t.rpc('tools/call', { name: 'marcar_pagado', arguments: {} })).error.code, -32602);
     assert.equal((await t.rpc('resources/list')).error.code, -32601);
   } finally {
@@ -102,7 +102,7 @@ test('listar_catalogo: las tres piezas de #2 con su precio', async () => {
   try {
     const result = await t.call('listar_catalogo', {});
     assert.equal(result.isError, undefined);
-    assert.deepEqual(result.structuredContent.piezas.map((p) => [p.pieza, p.precio]), [['llavero', 20], ['placa', 20], ['portatarjetas', 20]]);
+    assert.deepEqual(result.structuredContent.piezas.map((p) => [p.pieza, p.precio]), [['llavero', 20], ['placa', 20], ['portatarjetas', 20], ['nave', 20]]);
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   } finally {
     await t.close();
@@ -120,7 +120,7 @@ test('cotizar: precio y resumen sin crear orden ni pedir QR; entrada inv√°lida ‚
     assert.match(result.structuredContent.resumen, /Placa con iniciales FM: \$20\.00 MXN/);
     const mala = await t.call('cotizar', { pieza: 'taza', iniciales: 'FM' });
     assert.equal(mala.isError, true);
-    assert.match(mala.content[0].text, /pieza debe ser llavero\|placa\|portatarjetas/);
+    assert.match(mala.content[0].text, /pieza debe ser llavero\|placa\|portatarjetas\|nave/);
     const malas = await t.call('cotizar', { pieza: 'placa', iniciales: 'ABCD' });
     assert.equal(malas.isError, true);
     assert.match(malas.content[0].text, /iniciales: de 1 a 3 letras/);

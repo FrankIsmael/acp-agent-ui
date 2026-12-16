@@ -9,21 +9,21 @@ import { mediaLinks } from './print-jobs.mjs';
 
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SERVER_INFO = { name: 'pedidos-ghosty', title: 'Pedidos Paga y se imprime', version: '1.0.0' };
-const NOMBRES = { llavero: 'Llavero', placa: 'Placa', portatarjetas: 'Portatarjetas' };
+const NOMBRES = { llavero: 'Llavero', placa: 'Placa', portatarjetas: 'Portatarjetas', nave: 'Nave espacial' };
 
 const piezaSchema = { type: 'string', enum: PIEZAS, description: `Pieza: ${PIEZAS.join(', ')}.` };
-const inicialesSchema = { type: 'string', pattern: '^[A-Za-z]{1,3}$', description: 'De 1 a 3 letras A-Z, sin acentos (se pasan a mayúsculas).' };
+const inicialesSchema = { type: 'string', pattern: '^[A-Za-z]{1,3}$', description: 'De 1 a 3 letras A-Z, sin acentos (se pasan a mayúsculas). La nave NO lleva iniciales: no se manda.' };
 
 export const TOOLS = [
   {
     name: 'listar_catalogo',
-    description: 'Lista las piezas que se pueden pedir (llavero, placa, portatarjetas) con su precio en pesos. No crea nada.',
+    description: 'Lista las piezas que se pueden pedir (llavero, placa, portatarjetas, nave) con su precio en pesos. No crea nada.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'cotizar',
     description: 'Da el precio y el resumen de una pieza con las iniciales del cliente. No cobra ni crea pedido: úsala para confirmar con el cliente antes de crear_pedido.',
-    inputSchema: { type: 'object', properties: { pieza: piezaSchema, iniciales: inicialesSchema }, required: ['pieza', 'iniciales'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: { pieza: piezaSchema, iniciales: inicialesSchema }, required: ['pieza'], additionalProperties: false },
   },
   {
     name: 'crear_pedido',
@@ -35,7 +35,7 @@ export const TOOLS = [
         iniciales: inicialesSchema,
         ghostyRef: { type: 'string', description: 'Conversación del cliente donde se le avisa «Pago confirmado» y «Pieza lista». En WhatsApp usa wa:<teléfono del cliente con lada, sólo dígitos> (p. ej. wa:5215550001111) o el id de su tarjeta del tablero de ventas.' },
       },
-      required: ['pieza', 'iniciales', 'ghostyRef'],
+      required: ['pieza', 'ghostyRef'],
       additionalProperties: false,
     },
   },
@@ -75,7 +75,7 @@ export function pedidosTools({ db, pey, log = console, prices, renderQr, publicU
       if (!parsed.ok) return fail(`Entrada inválida: ${parsed.error}`);
       const { pieza, iniciales } = parsed.value;
       const precio = pesos(orders.prices[pieza]);
-      return ok({ pieza, iniciales, precio, moneda: 'MXN', resumen: `${NOMBRES[pieza]} con iniciales ${iniciales}: $${precio.toFixed(2)} MXN, pago con CoDi` });
+      return ok({ pieza, iniciales, precio, moneda: 'MXN', resumen: `${NOMBRES[pieza]}${iniciales ? ` con iniciales ${iniciales}` : ''}: $${precio.toFixed(2)} MXN, pago con CoDi` });
     },
     async crear_pedido(args) {
       const parsed = validateOrder(args);

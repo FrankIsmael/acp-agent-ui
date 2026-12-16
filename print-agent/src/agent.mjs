@@ -20,7 +20,7 @@ export async function runOnce({
 }) {
   const job = await api.next();
   if (!job) return null;
-  log.log(`[agente] trabajo ${job.numRef}: ${job.pieza} ${job.iniciales}`);
+  log.log(`[agente] trabajo ${job.numRef}: ${[job.pieza, job.iniciales].filter(Boolean).join(' ')}`);
   try {
     const model = await models.resolve(job);
     await printer.start({ job, model });

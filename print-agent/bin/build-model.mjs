@@ -61,19 +61,33 @@ export function fastStart(gcode) {
   return g;
 }
 
+// Piezas que no llevan iniciales: ya vienen modeladas en un .3mf (sin laminar) y sólo se laminan.
+export const PIEZAS_3MF = { nave: 'starship-spacial.3mf' };
+
 async function main([pieza, iniciales, out]) {
-  if (!pieza || !iniciales || !out) throw new Error('uso: build-model.mjs <pieza> <iniciales> <salida.3mf>');
-  if (!/^[A-Z]{1,3}$/.test(iniciales)) throw new Error(`iniciales inválidas: ${iniciales}`);
-  const scad = join(MODELS, `${pieza}.scad`);
-  await access(scad).catch(() => {
-    throw new Error(`no hay modelo ${pieza}.scad en ${MODELS}`);
-  });
+  const fija = PIEZAS_3MF[pieza];
+  // Las piezas fijas aceptan «-» (o nada) en lugar de iniciales: build-model.mjs nave - salida.3mf
+  if (fija && out === undefined && iniciales) [iniciales, out] = ['', iniciales];
+  if (!pieza || !out || (!fija && !iniciales)) throw new Error('uso: build-model.mjs <pieza> <iniciales> <salida.3mf>');
+  if (!fija && !/^[A-Z]{1,3}$/.test(iniciales)) throw new Error(`iniciales inválidas: ${iniciales}`);
   const work = await mkdtemp(join(tmpdir(), 'build-'));
-  const stl = join(work, `${pieza}-${iniciales}.stl`);
   const demo = env.PRINT_DEMO === 'on';
-  // Demo: letras de 0.6 mm en vez de 1 mm (menos capas). Sólo aplica a piezas que declaran «relieve».
-  const defs = ['-D', `iniciales="${iniciales}"`, ...(demo ? ['-D', 'relieve=0.6'] : [])];
-  await run(OPENSCAD, [...defs, '-o', stl, scad], { timeout: 120_000 });
+  let entrada;
+  if (fija) {
+    entrada = join(MODELS, fija);
+    await access(entrada).catch(() => {
+      throw new Error(`no hay modelo ${fija} en ${MODELS}`);
+    });
+  } else {
+    const scad = join(MODELS, `${pieza}.scad`);
+    await access(scad).catch(() => {
+      throw new Error(`no hay modelo ${pieza}.scad en ${MODELS}`);
+    });
+    entrada = join(work, `${pieza}-${iniciales}.stl`);
+    // Demo: letras de 0.6 mm en vez de 1 mm (menos capas). Sólo aplica a piezas que declaran «relieve».
+    const defs = ['-D', `iniciales="${iniciales}"`, ...(demo ? ['-D', 'relieve=0.6'] : [])];
+    await run(OPENSCAD, [...defs, '-o', entrada, scad], { timeout: 120_000 });
+  }
 
   const files = {};
   for (const [kind, name] of Object.entries(PRESETS)) {
@@ -92,7 +106,7 @@ async function main([pieza, iniciales, out]) {
   const name = basename(out);
   await run(
     STUDIO,
-    ['--load-settings', `${files.machine};${files.process}`, '--load-filaments', files.filament, '--arrange', '1', '--orient', '0', '--slice', '0', '--outputdir', work, '--export-3mf', name, stl],
+    ['--load-settings', `${files.machine};${files.process}`, '--load-filaments', files.filament, ...(fija ? ['--arrange', '0'] : ['--arrange', '1', '--orient', '0']), '--slice', '0', '--outputdir', work, '--export-3mf', name, entrada],
     { timeout: 4 * 60_000, maxBuffer: 16 * 1024 * 1024 },
   );
   const pos = parsePiecePos(env.PRINT_PIECE_POS);
