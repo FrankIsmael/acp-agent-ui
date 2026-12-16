@@ -71,6 +71,14 @@ test('falla de la impresora a media impresión → error con el motivo, sin term
   assert.ok(!api.calls.some((c) => c[2] === 'terminado'));
 });
 
+test('la nave se imprime sin iniciales', async () => {
+  const api = fakeApi({ numRef: '1', pieza: 'nave', iniciales: '' });
+  const printer = new SimulatedPrinter({ ticks: 2 });
+  await runOnce({ api, printer, models: stubModels(), log: quiet, sleep: async () => {} });
+  assert.equal(printer.started.length, 1);
+  assert.equal(printer.started[0].pieza, 'nave');
+});
+
 test('iniciales o pieza inválidas se rechazan antes de imprimir', async () => {
   for (const job of [{ numRef: '1', pieza: 'llavero', iniciales: 'abcd' }, { numRef: '1', pieza: 'taza', iniciales: 'AB' }]) {
     const api = fakeApi(job);

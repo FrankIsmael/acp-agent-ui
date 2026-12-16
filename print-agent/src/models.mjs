@@ -5,12 +5,13 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const PIEZAS = ['llavero', 'placa', 'portatarjetas'];
+const PIEZAS = ['llavero', 'placa', 'portatarjetas', 'nave'];
+const SIN_INICIALES = ['nave']; // el texto ya viene en el modelo; es la pieza «de lucimiento»: siempre en modo normal (ignora PRINT_DEMO)
 const INICIALES = /^[A-Z]{1,3}$/;
 
 function check(job) {
   if (!PIEZAS.includes(job.pieza)) throw new Error(`pieza desconocida: ${job.pieza}`);
-  if (!INICIALES.test(job.iniciales)) throw new Error(`iniciales inválidas: ${job.iniciales}`);
+  if (!SIN_INICIALES.includes(job.pieza) && !INICIALES.test(job.iniciales)) throw new Error(`iniciales inválidas: ${job.iniciales}`);
 }
 
 /** Simulador: no necesita archivos. */
@@ -30,9 +31,9 @@ export function fileModels({ dir, buildCmd, log = console }) {
       check(job);
       if (buildCmd) {
         const out = join(await mkdtemp(join(tmpdir(), 'print-')), `${job.pieza}-${job.iniciales}.3mf`);
-        await run(buildCmd, [job.pieza, job.iniciales, out], { timeout: 5 * 60_000 });
+        await run(buildCmd, [job.pieza, job.iniciales || '-', out], { timeout: 5 * 60_000 });
         await access(out);
-        return { file: out, iniciales: job.iniciales };
+        return { file: out, iniciales: job.iniciales, normal: SIN_INICIALES.includes(job.pieza) };
       }
       const file = resolve(dir, `${job.pieza}.3mf`);
       try {
@@ -40,8 +41,8 @@ export function fileModels({ dir, buildCmd, log = console }) {
       } catch {
         throw new Error(`no hay modelo laminado de ${job.pieza} en ${dir}`);
       }
-      log.warn(`[agente] sin PRINT_BUILD_CMD: se imprime ${file} sin aplicar las iniciales ${job.iniciales}`);
-      return { file, iniciales: job.iniciales };
+      if (job.iniciales) log.warn(`[agente] sin PRINT_BUILD_CMD: se imprime ${file} sin aplicar las iniciales ${job.iniciales}`);
+      return { file, iniciales: job.iniciales, normal: SIN_INICIALES.includes(job.pieza) };
     },
   };
 }

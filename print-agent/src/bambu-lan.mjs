@@ -80,7 +80,8 @@ export class BambuLanPrinter {
     const client = await this.connect();
     const remote = await this.uploadFile(model.file);
     this.print = { gcode_state: undefined };
-    this.speedPending = this.demo;
+    const demo = this.demo && !model.normal; // la nave ignora PRINT_DEMO: nivela y usa la velocidad del G-code
+    this.speedPending = demo;
     this.sawLayerZero = false;
     const command = {
       print: {
@@ -90,9 +91,9 @@ export class BambuLanPrinter {
         subtask_name: `ghosty-${job.numRef}`,
         url: `ftp:///${remote}`,
         timelapse: true,
-        bed_leveling: !this.demo, // demo: sin nivelar, para arrancar antes
+        bed_leveling: !demo, // demo: sin nivelar, para arrancar antes
         flow_cali: false,
-        vibration_cali: !this.demo,
+        vibration_cali: !demo,
         layer_inspect: false,
         use_ams: this.amsTray !== undefined, // sin ranura: carrete externo, como antes
         ...(this.amsTray !== undefined && { ams_mapping: [this.amsTray] }), // ranura del AMS, contando desde 0

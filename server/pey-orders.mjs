@@ -7,7 +7,13 @@ import QRCode from 'qrcode';
 // del pago con un webhook firmado (Standard Webhooks) y, ya confirmado con GET /transaction/:id,
 // la orden queda pagada UNA vez y el cliente recibe el aviso en Ghosty.
 
-export const PIEZAS = ['llavero', 'placa', 'portatarjetas'];
+export const PIEZAS = ['llavero', 'placa', 'portatarjetas', 'nave'];
+// Piezas que ya vienen con su texto en el modelo: no llevan iniciales (se guardan vacías).
+export const SIN_INICIALES = ['nave'];
+/** Piezas que se pueden pedir ahora: la nave (demo del video) sólo con PEY_NAVE=on. */
+export const piezasActivas = (env = process.env) => PIEZAS.filter((p) => p !== 'nave' || env.PEY_NAVE === 'on');
+/** «llavero PEL» o, sin iniciales, «nave». */
+export const etiqueta = (pieza, iniciales) => [pieza, iniciales].filter(Boolean).join(' ');
 const INICIALES = /^[A-Z]{1,3}$/;
 const PEY_API = 'https://api.pey.mx';
 // El QR vive 24 h para que el cliente pague cuando pueda. Pey deja pagar el mismo QR varias
@@ -16,7 +22,7 @@ const PEY_API = 'https://api.pey.mx';
 const QR_EXPIRATION_S = 86400; // 24 h
 const WEBHOOK_TOLERANCE_S = 5 * 60;
 // Precio de demo del hackatón ($20 por pieza) en centavos; después se cambia con PEY_PRECIOS (JSON en pesos).
-const DEFAULT_PRICES_CENTS = { llavero: 2000, placa: 2000, portatarjetas: 2000 };
+const DEFAULT_PRICES_CENTS = { llavero: 2000, placa: 2000, portatarjetas: 2000, nave: 2000 };
 // Pedidos de la página web: su ghostyRef es `web:<orderId>` y no se avisan en Ghosty.
 export const WEB_REF = 'web:';
 export const isWebRef = (ref) => typeof ref === 'string' && ref.startsWith(WEB_REF);
@@ -28,9 +34,11 @@ const PEDIDO_HTML = readFileSync(new URL('./pedido.html', import.meta.url), 'utf
 export function validateOrder(body) {
   const input = body && typeof body === 'object' ? body : {};
   const pieza = typeof input.pieza === 'string' ? input.pieza.trim().toLowerCase() : '';
-  if (!PIEZAS.includes(pieza)) return { ok: false, error: `pieza debe ser ${PIEZAS.join('|')}` };
-  const iniciales = typeof input.iniciales === 'string' ? input.iniciales.trim().toUpperCase() : '';
-  if (!INICIALES.test(iniciales)) return { ok: false, error: 'iniciales: de 1 a 3 letras A-Z' };
+  const activas = piezasActivas();
+  if (!activas.includes(pieza)) return { ok: false, error: `pieza debe ser ${activas.join('|')}` };
+  const sinIniciales = SIN_INICIALES.includes(pieza);
+  const iniciales = sinIniciales ? '' : typeof input.iniciales === 'string' ? input.iniciales.trim().toUpperCase() : '';
+  if (!sinIniciales && !INICIALES.test(iniciales)) return { ok: false, error: 'iniciales: de 1 a 3 letras A-Z' };
   const ghostyRef = typeof input.ghostyRef === 'string' ? input.ghostyRef.trim() : '';
   if (!ghostyRef || ghostyRef.length > 200) return { ok: false, error: 'ghostyRef es obligatorio' };
   // «.» y «..» no identifican una conversación y fetch los resolvería en la URL del aviso.
@@ -111,11 +119,11 @@ export function verifyWebhook(secret, headers, rawBody, nowS = Math.floor(Date.n
 }
 
 export function concept(pieza, iniciales) {
-  return `Ghosty ${pieza} ${iniciales}`.slice(0, 40);
+  return `Ghosty ${etiqueta(pieza, iniciales)}`.slice(0, 40);
 }
 
 export function paidMessage(order) {
-  return `Pago confirmado: tu ${order.pieza} ${order.iniciales} entra a la cola de impresión`;
+  return `Pago confirmado: tu ${etiqueta(order.pieza, order.iniciales)} entra a la cola de impresión`;
 }
 
 /** Cliente mínimo de la API de Pey. */

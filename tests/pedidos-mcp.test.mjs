@@ -89,7 +89,7 @@ test('initialize y tools/list: exactamente las cuatro herramientas, con descripc
       assert.ok(tool.description.length > 40, tool.name);
       assert.equal(tool.inputSchema.type, 'object');
     }
-    assert.deepEqual(tools.find((tool) => tool.name === 'crear_pedido').inputSchema.required, ['pieza', 'iniciales', 'ghostyRef']);
+    assert.deepEqual(tools.find((tool) => tool.name === 'crear_pedido').inputSchema.required, ['pieza', 'ghostyRef']);
     assert.equal((await t.rpc('tools/call', { name: 'marcar_pagado', arguments: {} })).error.code, -32602);
     assert.equal((await t.rpc('resources/list')).error.code, -32601);
   } finally {
@@ -105,6 +105,18 @@ test('listar_catalogo: las tres piezas de #2 con su precio', async () => {
     assert.deepEqual(result.structuredContent.piezas.map((p) => [p.pieza, p.precio]), [['llavero', 20], ['placa', 20], ['portatarjetas', 20]]);
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   } finally {
+    await t.close();
+  }
+});
+
+test('listar_catalogo: la nave sólo aparece con PEY_NAVE=on', async () => {
+  process.env.PEY_NAVE = 'on';
+  const t = await setup();
+  try {
+    const result = await t.call('listar_catalogo', {});
+    assert.deepEqual(result.structuredContent.piezas.map((p) => p.pieza), ['llavero', 'placa', 'portatarjetas', 'nave']);
+  } finally {
+    delete process.env.PEY_NAVE;
     await t.close();
   }
 });
