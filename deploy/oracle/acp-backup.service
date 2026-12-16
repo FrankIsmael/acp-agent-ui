@@ -1,0 +1,16 @@
+[Unit]
+Description=Back up acp-agent-ui .data to OCI Object Storage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The app's uid (`node` in the container), owner of .data: sqlite3 must never
+# run as root against it.
+User=1000
+Group=1000
+# BACKUP_BUCKET, and optionally BACKUP_KEEP_DAYS, OCI_NAMESPACE, ...
+EnvironmentFile=/etc/acp-backup.env
+# Through bash: SELinux will not let systemd exec a script under /home directly.
+ExecStart=/bin/bash /home/opc/acp-agent-ui/deploy/oracle/backup.sh
+TimeoutStartSec=30min
