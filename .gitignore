@@ -37,3 +37,4 @@ print-agent/flujo-pedido-*.md
 result.json
 # .3mf construidos (salida de build-model.mjs, se regeneran)
 print-agent/models/*.3mf
+ghosty-*.md
