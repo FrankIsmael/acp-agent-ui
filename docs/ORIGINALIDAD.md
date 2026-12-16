@@ -51,7 +51,7 @@ Todo lo que entra a `main` desde el corte (historial de `main`, commits del 10 a
 - **Confirmación de cama libre** antes de cada impresión, desde el teléfono o la terminal (`server/print-bed.mjs`, `print-agent/src/bed.mjs`).
 - **Página pública `/en-vivo`**, sin controles, con la cámara de la impresora mientras se imprime (issue #41, PR #42; `server/print-live.mjs`, `print-agent/src/live.mjs`).
 - **Modo demo de impresión:** las bases se preimprimen en negro con una cavidad y, al confirmarse el pago, se imprime por separado solo la placa con las iniciales (1 a 3 letras A-Z), con letras de 0.6 mm para acortar el tiempo. Modelos en OpenSCAD (`print-agent/models/`).
-- **Pieza «nave espacial»** (PR #43): pieza completa de colección con el texto «P Lab» grabado, sin iniciales, laminada desde un archivo 3MF y siempre en modo normal (ignora el modo demo). Solo está disponible con `PEY_NAVE=on`. Es una nave genérica, sin logos ni marcas; **no es un producto oficial de ninguna marca ni empresa aeroespacial**. El modelo 3D base **no es del equipo**: lo creó un tercero y está publicado en MakerWorld (https://makerworld.com/en/models/77793-spacex-starship-keychain). Ver «Servicios y herramientas de terceros».
+- **Pieza «nave espacial»** (PR #43): pieza completa de colección con el texto «P Lab» grabado, sin iniciales, laminada desde un archivo 3MF y siempre en modo normal (ignora el modo demo). Solo está disponible con `PEY_NAVE=on`. Es una nave genérica, sin logos ni marcas; **no es un producto oficial de ninguna marca ni empresa aeroespacial**. El modelo 3D base **no es del equipo**: lo creó un tercero («M of WIDesigner») y está publicado en MakerWorld (https://makerworld.com/en/models/77793-spacex-starship-keychain) bajo una licencia que restringe el uso comercial. Ver «Servicios y herramientas de terceros» y «Derechos de uso y licencias».
 - **Extensiones en la demo pública (`f87d084`, #13):** **declarado por el equipo** que cuenta dentro del Periodo; su propósito es agregar el MCP que usará Ghosty. Modifica archivos de la app previa (`app/.server/demo-middleware.ts`, `app/routes/api.extensions.ts`, `app/routes/extensions.tsx`).
 - **Landing de Prototipa Lab** (`https://prototipa-lab.ismaelfrancisco.tech/`): sitio de presentación del estudio y del servicio, hecho dentro del Periodo y alojado en Ghosty Studio. No tiene repositorio; se declara por transparencia. **Declarado por el equipo.**
 
@@ -61,7 +61,7 @@ La integración con la impresora Bambu Lab P2S se probó primero con simulador y
 
 ### Precios
 
-Los montos usados en la demo y en las pruebas son solo de demostración. El precio comercial real se estimará según complejidad, tamaño, tiempo de máquina, material, personalización y acabado.
+Los montos usados en la demo y en las pruebas son solo de demostración: **$0.01 MXN** para el llavero (pruebas reales) y **$20 MXN** para la nave espacial. El precio comercial real se estimará según complejidad, tamaño, tiempo de máquina, material, personalización y acabado.
 
 ## Cómo probar
 
@@ -90,7 +90,7 @@ Las reglas del hackatón permiten usar IA sin restricción; la declaramos por tr
 
 - **Pey (CoDi):** cobro por QR y confirmación de pagos por webhook (especificación OpenAPI de Pey, CoDi API v2026-10-20). Pey y CoDi son de terceros; este proyecto no tiene afiliación con ellos. Requiere cuenta y llaves propias del equipo; no hay sandbox, así que las pruebas son en producción. Pey devuelve el QR como imagen en base64 (`generateImage: true`) y, si no la trae, se dibuja desde `qrString` con `qrcode`.
 - **Bambu Lab P2S:** impresora 3D que usa el agente de impresión por red local (LAN) con MQTT/FTP, según el protocolo LAN publicado por la comunidad. **No es una integración oficial de Bambu Lab ni la pieza impresa es un producto oficial de la marca.** Bambu Lab es una marca de terceros.
-- **Modelo 3D de la nave (MakerWorld):** modelo creado por un tercero, publicado en https://makerworld.com/en/models/77793-spacex-starship-keychain. **El equipo debe confirmar la licencia indicada en esa página y que permite este uso;** este documento no la afirma. La pieza que se ofrece es una nave genérica, sin logos ni marcas, y no es un producto oficial de ninguna marca.
+- **Modelo 3D de la nave (MakerWorld):** modelo creado por un tercero («M of WIDesigner»), publicado en https://makerworld.com/en/models/77793-spacex-starship-keychain. **Licencia indicada en la página (leída el 15 de diciembre de 2026): Standard Digital File License.** Su texto dice que no se puede compartir, sublicenciar, vender, rentar, alojar, transferir ni distribuir las versiones digitales o impresas del objeto ni obras derivadas, y que el objeto no puede usarse sin permiso de ninguna forma en que se cobre dinero. **El equipo no ha declarado tener permiso del autor.** Mientras no lo tenga, la nave debe tratarse como pieza de demostración y no como producto a la venta. La pieza que se ofrece es una nave genérica, sin logos ni marcas, y no es un producto oficial de ninguna marca.
 - **Herramientas externas del flujo de impresión** (se instalan aparte; el repositorio no las distribuye):
   - `ffmpeg` (LGPL-2.1-or-later; algunas partes opcionales son GPL, según cómo se compile): foto, timelapse y cámara en vivo, lo invoca `print-agent/src/bambu-lan.mjs`.
   - OpenSCAD (GPL-2.0-or-later, con excepción para CGAL): modelo `print-agent/models/llavero.scad`.
@@ -149,7 +149,7 @@ Interfaz derivada de goose Desktop (`NOTICE`): Apache-2.0.
 - El material del taller (`docs/spec1` a `spec6`, `ESTADO.md`, y `legacy/` en el historial) es previo y de sus autores; no se presenta como trabajo del equipo en el Periodo y el equipo no declara un permiso escrito sobre él.
 - La interfaz derivada de goose se usa bajo Apache-2.0 (ver `NOTICE`).
 - La tipografía Cash Sans no tiene permiso confirmado (ver «Servicios y herramientas de terceros»).
-- El modelo 3D de la nave es de un tercero (MakerWorld); su licencia debe confirmarse en la página del modelo (ver «Servicios y herramientas de terceros»).
+- **El modelo 3D de la nave es de un tercero y su licencia (Standard Digital File License) no permite cobrar por el objeto impreso sin permiso del autor.** El equipo no declara tener ese permiso (ver «Servicios y herramientas de terceros»).
 - Pey, WhatsApp Business, EasyBits y Ghosty Studio se usan con cuentas y acuerdos propios del equipo.
 
 ## Verificación
