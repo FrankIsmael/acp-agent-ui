@@ -10,7 +10,7 @@ import { bearerOk } from './pey-orders.mjs';
 
 export const ESTADOS_AGENTE = ['imprimiendo', 'terminado', 'error'];
 const MEDIA = {
-  foto: { types: { 'image/jpeg': 'jpg', 'image/png': 'png' }, maxBytes: 8 * 1024 * 1024 },
+  foto: { types: { 'image/jpeg': 'jpg', 'image/png': 'png' }, maxBytes: 5 * 1024 * 1024 },
   timelapse: { types: { 'video/mp4': 'mp4' }, maxBytes: 80 * 1024 * 1024 },
 };
 const MAX_MOTIVO = 300;
