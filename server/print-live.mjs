@@ -173,25 +173,31 @@ const PUBLIC_PAGE = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>En vivo · Prototipa Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700;800&family=Work+Sans:wght@400;500;600;700;800&display=swap">
 <style>
-  :root { --ink: #1d1b19; --muted: #6b655e; --line: #e4ddd3; --bg: #f7f3ec; --card: #fffdf9; --accent: #1f6f5c; }
+  :root { --ink: #3B1A0E; --muted: #7A5444; --line: #F0DCC4; --bg: #FBF8F1; --card: #FDEFD9; --accent: #C85F14; --primary: #F77F2E; --deep: #3B1A0E; --on-deep: #FBF8F1; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 16px/1.5 'Work Sans', ui-sans-serif, system-ui, sans-serif; }
+  h1 { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; }
   main { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; display: grid; gap: 1.25rem; }
   @media (min-width: 52rem) {
     main { grid-template-columns: 18rem minmax(0, 1fr); align-items: start; }
     .stage { grid-column: 2; grid-row: 1; }
-    .services { grid-column: 1; grid-row: 1 / span 2; }
+    .services { grid-column: 1; grid-row: 1 / span 2; align-self: stretch; }
+    main .stage { min-height: min(68vh, 36rem); }
     .after { grid-column: 2; }
+    main { padding-bottom: 1.5rem; }
   }
   h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 .35rem; }
   p { margin: 0 0 .75rem; }
   .brand { color: var(--accent); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: .8rem; margin: 0 0 .4rem; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1rem; }
-  .stage { background: #161412; border-radius: 14px; min-height: 16rem; display: grid; place-items: center; overflow: hidden; }
+  .stage { background: var(--deep); border-radius: 14px; min-height: 16rem; display: grid; place-items: center; overflow: hidden; }
   img { width: 100%; height: auto; display: block; }
-  #off-air { color: #f3ecdf; margin: 0; padding: 2rem 1rem; text-align: center; }
+  #off-air { color: var(--on-deep); margin: 0; padding: 2rem 1rem; text-align: center; }
   a { color: var(--accent); font-weight: 600; }
   .muted { color: var(--muted); }
 </style>
@@ -201,14 +207,14 @@ const PUBLIC_PAGE = `<!doctype html>
   <section class="services card">
     <p class="brand">Prototipa Lab</p>
     <h1>En vivo</h1>
-    <p>Llaveros, placas y portatarjetas impresos en 3D. Cada una cuesta $20.</p>
+    <p>Llaveros, placas y portatarjetas impresos en 3D.</p>
     <p class="muted">Pide la tuya y págala con CoDi. Sale cuando el pago queda confirmado.</p>
   </section>
   <div class="stage" id="stage">
     <p id="off-air">Fuera de aire</p>
     <img id="picture" alt="Cámara de la impresora" hidden>
   </div>
-  <p class="after muted">Llavero, placa o portatarjetas. <a href="/pedido">Pedir una pieza</a></p>
+  <p class="after muted">Llavero, placa o portatarjetas. <a href="/pedido">Pedir una pieza</a> · <a href="https://wa.me/525647066299?text=Hola%20Prototipa%20Lab%2C%20quiero%20ver%20el%20cat%C3%A1logo%20de%20impresi%C3%B3n%203D" target="_blank" rel="noopener">Escribir por WhatsApp</a></p>
 </main>
 <script>
   const picture = document.getElementById('picture');
