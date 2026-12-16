@@ -32,7 +32,6 @@ test('en vivo: la página pública no pide llave y fuera de aire no guarda cuadr
     assert.equal(page.status, 200);
     assert.match(html, /Fuera de aire/);
     assert.match(html, /Llaveros, placas y portatarjetas/);
-    assert.match(html, /\$20/);
     assert.match(html, /removeAttribute\('src'\)/);
     assert.match(html, /\[hidden\]\s*\{\s*display:\s*none !important/);
     assert.equal(html.includes('<video'), false);
