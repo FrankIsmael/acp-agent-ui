@@ -115,3 +115,9 @@ Con `PRINT_BUILD_CMD=./bin/build-model.mjs` cada pedido se lamina con sus inicia
 ## Pieza `nave` (demo en video, rama `demo/starship`)
 
 La nave espacial no lleva iniciales (el texto «P Lab» ya está en el modelo). `print-agent/models/starship-spacial.3mf` viene sin laminar: `build-model.mjs` lo lamina con Bambu Studio CLI sin OpenSCAD (`build-model.mjs nave - salida.3mf`). Con `PRINT_DEMO=on`: 296 capas de 0.28 mm, unos 22 min, 82.8 mm de alto, 7.8 g de PLA. Sin `PRINT_BUILD_CMD` se imprime `models/nave.3mf` (laminada sin recortes de arranque; los `.3mf` están en `.gitignore`, se regenera con el comando anterior). Instrucciones de Ghosty: `print-agent/ghosty-instructions-v2.md`.
+
+### Activar la nave (sólo para grabar)
+
+- **App/servidor Pey:** `PEY_NAVE=on`. Sin esa variable la nave no sale en `listar_catalogo` ni se puede pedir (`main` se comporta como siempre). Precio por defecto $20; no hace falta ponerla en `PEY_PRECIOS`.
+- **print-agent:** necesita `models/starship-spacial.3mf` (local, gitignored). La nave **ignora `PRINT_DEMO`**: se lamina con `PRINT_PROCESS` (o 0.24 mm) y la impresora nivela y usa la velocidad del G-code, aunque el resto de piezas vayan en demo.
+- Instrucciones para Ghosty: `print-agent/ghosty-instructions-v2.md` (las originales no se tocan).

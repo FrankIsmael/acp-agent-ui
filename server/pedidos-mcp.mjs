@@ -1,5 +1,5 @@
 import express from 'express';
-import { bearerOk, isWebRef, orderService, PIEZAS, validateOrder } from './pey-orders.mjs';
+import { bearerOk, isWebRef, orderService, piezasActivas, validateOrder } from './pey-orders.mjs';
 import { mediaLinks } from './print-jobs.mjs';
 
 // Servidor MCP de pedidos (POST /mcp, Streamable HTTP sin sesión, respuestas JSON): el agente
@@ -11,13 +11,13 @@ const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const SERVER_INFO = { name: 'pedidos-ghosty', title: 'Pedidos Paga y se imprime', version: '1.0.0' };
 const NOMBRES = { llavero: 'Llavero', placa: 'Placa', portatarjetas: 'Portatarjetas', nave: 'Nave espacial' };
 
-const piezaSchema = { type: 'string', enum: PIEZAS, description: `Pieza: ${PIEZAS.join(', ')}.` };
+const piezaSchema = { type: 'string', enum: piezasActivas(), description: `Pieza: ${piezasActivas().join(', ')}.` };
 const inicialesSchema = { type: 'string', pattern: '^[A-Za-z]{1,3}$', description: 'De 1 a 3 letras A-Z, sin acentos (se pasan a mayúsculas). La nave NO lleva iniciales: no se manda.' };
 
 export const TOOLS = [
   {
     name: 'listar_catalogo',
-    description: 'Lista las piezas que se pueden pedir (llavero, placa, portatarjetas, nave) con su precio en pesos. No crea nada.',
+    description: `Lista las piezas que se pueden pedir (${piezasActivas().join(', ')}) con su precio en pesos. No crea nada.`,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -68,7 +68,7 @@ export function pedidosTools({ db, pey, log = console, prices, renderQr, publicU
 
   return {
     listar_catalogo() {
-      return ok({ piezas: PIEZAS.map((pieza) => ({ pieza, nombre: NOMBRES[pieza], precio: pesos(orders.prices[pieza]), moneda: 'MXN' })) });
+      return ok({ piezas: piezasActivas().map((pieza) => ({ pieza, nombre: NOMBRES[pieza], precio: pesos(orders.prices[pieza]), moneda: 'MXN' })) });
     },
     cotizar(args) {
       const parsed = check(args);

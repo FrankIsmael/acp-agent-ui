@@ -71,7 +71,7 @@ async function main([pieza, iniciales, out]) {
   if (!pieza || !out || (!fija && !iniciales)) throw new Error('uso: build-model.mjs <pieza> <iniciales> <salida.3mf>');
   if (!fija && !/^[A-Z]{1,3}$/.test(iniciales)) throw new Error(`iniciales inválidas: ${iniciales}`);
   const work = await mkdtemp(join(tmpdir(), 'build-'));
-  const demo = env.PRINT_DEMO === 'on';
+  const demo = env.PRINT_DEMO === 'on' && !fija; // la pieza fija (nave) siempre sale en modo normal
   let entrada;
   if (fija) {
     entrada = join(MODELS, fija);
