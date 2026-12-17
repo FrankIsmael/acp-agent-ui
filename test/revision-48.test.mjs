@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -8,6 +8,7 @@ import express from 'express';
 import { calcular, parseSliceInfo } from '../print-agent/bin/cotizar.mjs';
 import { cotizacionesRouter, solicitudService } from '../server/cotizaciones.mjs';
 import { pedidosMcpRouter } from '../server/pedidos-mcp.mjs';
+import { crearServidor } from '../print-agent/bin/servidor-cotizar.mjs';
 import { PeyDb } from '../server/pey-db.mjs';
 
 const KEY = 'llave-dueno';
@@ -149,4 +150,60 @@ test('la documentación lista las variables nuevas del cotizador', () => {
   const docs = ['docs/mcp-pedidos.md', 'docs/ghosty-lite-instabox.md', '.env.example'].map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')).join('\n');
   const missing = ['COTIZAR_URL', 'COTIZAR_TOKEN', 'COTIZAR_PORT', 'COTIZAR_TARIFAS', 'COTIZAR_PROCESS', 'COTIZAR_FILAMENT'].filter((v) => !docs.includes(v));
   assert.deepEqual(missing, []);
+});
+
+// git check-ignore responde con código 1 (excepción) si la ruta NO está ignorada.
+const ignored = (path) => {
+  try { execFileSync('git', ['check-ignore', '--no-index', '-q', path], { cwd: new URL('..', import.meta.url) }); return true; }
+  catch { return false; }
+};
+
+test('.gitignore deja fuera las tarifas reales sin romper la regla que ya había', () => {
+  assert.equal(ignored('print-agent/tarifas.json'), true, 'tarifas.json');
+  assert.equal(ignored('ghosty-probe.md'), true, 'la regla ghosty-*.md dejó de aplicar');
+});
+
+test('peticiones mal formadas, cortadas o enormes no tumban el cotizador ni le agotan la cola', async () => {
+  const server = crearServidor({ token: 't', maxBytes: 1000, laminar: async () => ({ precio: 1 }) }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  const call = (path, body, headers = { authorization: 'Bearer t' }) => fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers, body });
+  const uuid = '00000000-0000-4000-8000-000000000000';
+  try {
+    assert.equal((await call('/cotizar?tipo=stl', 'x', {})).status, 401);
+    for (const path of ['/cotizar', '/cotizar?tipo=exe', '/cotizar?tipo=stl&alto=-1', '/cotizar?tipo=stl&alto=abc', '/parte?subida=../x&n=0', `/parte?subida=${uuid}&n=-1`, `/parte?subida=${uuid}&n=99999`, `/cotizar?tipo=stl&subida=${uuid}&partes=0`, `/cotizar?tipo=stl&subida=${uuid}&partes=5`]) {
+      assert.equal((await call(path, 'x')).status, 400, path);
+    }
+    assert.equal((await call('/cotizar?tipo=stl', 'x'.repeat(5000))).status, 413);
+    assert.equal((await call(`/parte?subida=${uuid}&n=0`, 'x'.repeat(5000))).status, 413);
+    for (let i = 0; i < 6; i++) {
+      const r = request({ host: '127.0.0.1', port, method: 'POST', path: '/cotizar?tipo=stl', headers: { authorization: 'Bearer t', 'content-length': 500 } });
+      r.on('error', () => {});
+      r.write('a');
+      await sleep(20);
+      r.destroy();
+      await sleep(20);
+    }
+    assert.equal((await call('/cotizar?tipo=stl', 'x')).status, 202);
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
+test('ids, parámetros y precios raros no cambian nada ni mandan avisos', async () => {
+  const t = await setup();
+  try {
+    for (const q of ['', '?tipo=exe', '?tipo=stl&tipo=3mf', '?tipo=stl&alto=-1', '?tipo=stl&alto=1e999']) {
+      assert.equal((await t.req(`/api/cotizaciones/${t.id}/modelo${q}`, { body: 'x' })).status, 400, q);
+    }
+    assert.equal((await t.req(`/api/cotizaciones/${t.id}/modelo?tipo=stl`, { body: '' })).status, 415);
+    for (const id of ['x', '__proto__', '%00', 'a'.repeat(5000)]) {
+      assert.equal((await t.req(`/api/cotizaciones/${id}/descartar`)).status, 404, id.slice(0, 20));
+    }
+    await t.slice();
+    for (const precio of [null, 0, -5, 1.5, '300', 1e9, [300], {}]) {
+      assert.equal((await t.req(`/api/cotizaciones/${t.id}/aprobar`, { json: { precio } })).status, 400, JSON.stringify(precio));
+    }
+    assert.equal((await t.req(`/api/cotizaciones/${t.id}/aprobar`, { body: '{"precio":300}' })).status, 400);
+    assert.deepEqual(t.prices(), []);
+    assert.equal(t.state().estado, 'por_aprobar');
+  } finally { t.close(); }
 });
