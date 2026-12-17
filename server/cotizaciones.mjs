@@ -50,6 +50,8 @@ export function solicitudService({
 }
 
 /** Página del dueño (/cotizaciones) y su API. */
+const quoteVersion = (r) => [r.precio, r.altoCm, r.colores].join('|');
+
 export function cotizacionesRouter({ db, notify, laminar = pedirCotizacion, ownerKey = process.env.PRINT_OWNER_KEY, log = console }) {
   const router = express.Router();
   const ocupadas = new Set(); // ids laminando o enviándose; si el servidor reinicia, se puede volver a subir
@@ -122,6 +124,11 @@ export function cotizacionesRouter({ db, notify, laminar = pedirCotizacion, owne
     const precio = req.body?.precio;
     if (c.estado !== 'por_aprobar') return res.status(409).json({ error: 'primero sube el modelo' });
     if (!Number.isInteger(precio) || precio <= 0 || precio > MAX_PRECIO) return res.status(400).json({ error: 'precio en pesos, sin decimales' });
+    // Otra pestaña pudo volver a cotizar: no se envía un precio decidido sobre un desglose viejo.
+    const { visto } = req.body;
+    if (visto !== undefined && visto !== quoteVersion(JSON.parse(c.resultado))) {
+      return res.status(409).json({ error: 'la cotización cambió: revisa el nuevo desglose' });
+    }
     ocupadas.add(c.id);
     const { altoCm, colores } = JSON.parse(c.resultado);
     try {
@@ -177,7 +184,7 @@ const PAGINA = `<!doctype html>
   const api = (path, options = {}) => fetch(path, { ...options, headers: { ...options.headers, Authorization: 'Bearer ' + (sessionStorage.getItem('ligaCotizacion') || localStorage.getItem('llaveCama')) } });
   const nodo = (tag, props = {}, hijos = []) => { const n = Object.assign(document.createElement(tag), props); n.append(...hijos); return n; };
   const pesos = (n) => '$' + n.toFixed(2);
-  let pintado = '';
+  const tarjetas = new Map(); // id → { firma, nodo }
 
   async function accion(boton, path, options) {
     boton.disabled = true;
@@ -186,7 +193,8 @@ const PAGINA = `<!doctype html>
       if (!res.ok) alert((await res.json().catch(() => ({}))).error || 'El servidor respondió ' + res.status);
     } catch (error) { alert(error.message); }
     boton.disabled = false;
-    pintado = '';
+    const seccion = boton.closest('section');
+    if (seccion) tarjetas.delete(seccion.dataset.id);
     await revisar();
   }
 
@@ -214,7 +222,7 @@ const PAGINA = `<!doctype html>
     const boton = nodo('button', { textContent: 'Aprobar y enviar al cliente' });
     boton.onclick = () => {
       if (!confirm('Se le manda al cliente $' + precio.value + ' MXN. ¿Enviar?')) return;
-      accion(boton, '/api/cotizaciones/' + c.id + '/aprobar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ precio: Number(precio.value) }) });
+      accion(boton, '/api/cotizaciones/' + c.id + '/aprobar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ precio: Number(precio.value), visto: [r.precio, r.altoCm, r.colores].join('|') }) });
     };
     return [
       nodo('p', { textContent: r.altoCm + ' cm · ' + r.colores + ' color(es) · ' + r.gramos.toFixed(1) + ' g · ' + r.horas.toFixed(2) + ' h' }),
@@ -237,7 +245,9 @@ const PAGINA = `<!doctype html>
       if (c.resultado) hijos.push(...desglose(c));
       hijos.push(...subida(c), descartar);
     }
-    return nodo('section', {}, hijos);
+    const seccion = nodo('section', {}, hijos);
+    seccion.dataset.id = c.id;
+    return seccion;
   }
 
   async function revisar() {
@@ -246,11 +256,15 @@ const PAGINA = `<!doctype html>
       if (!res.ok) throw new Error(res.status === 401 ? 'Liga o llave inválida: abre la liga con #tu-llave.' : 'El servidor respondió ' + res.status);
       const { cotizaciones } = await res.json();
       $('estado').textContent = cotizaciones.length ? '' : 'No hay solicitudes pendientes.';
-      // Sólo se redibuja si algo cambió: si no, se perdería el archivo elegido.
-      const nuevo = JSON.stringify(cotizaciones);
-      if (nuevo === pintado) return;
-      pintado = nuevo;
-      $('lista').replaceChildren(...cotizaciones.map(tarjeta));
+      // Sólo se redibuja la tarjeta que cambió: las demás conservan el archivo elegido y el precio escrito.
+      const nodos = cotizaciones.map((c) => {
+        const firma = JSON.stringify(c);
+        let t = tarjetas.get(c.id);
+        if (!t || t.firma !== firma) tarjetas.set(c.id, (t = { firma, nodo: tarjeta(c) }));
+        return t.nodo;
+      });
+      const actuales = [...$('lista').children];
+      if (nodos.length !== actuales.length || nodos.some((n, i) => n !== actuales[i])) $('lista').replaceChildren(...nodos);
     } catch (error) {
       $('estado').textContent = error.message;
     }

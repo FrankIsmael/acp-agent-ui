@@ -186,7 +186,7 @@ y usa Bambu Studio de `/data/home/bambu-studio`. El cliente es `server/cotizador
   El instalador copia el token de `lite.env` a `cotizador.env`; si el token cambia, correrlo de nuevo.
 - Registro: `journalctl -u cotizador`.
 - Variables del servicio: `COTIZAR_TOKEN` (obligatoria), `COTIZAR_PORT` (3200), `COTIZAR_TARIFAS`
-  (otra ruta de `tarifas.json`), `COTIZAR_PROCESS` y `COTIZAR_FILAMENT` (perfiles de Bambu Studio).
+  (otra ruta de `tarifas.json`), `COTIZAR_PROCESS` y `COTIZAR_FILAMENT` (perfiles de Bambu Studio). Fuera de macOS: `BAMBU_STUDIO` y `BAMBU_PROFILES`.
   En la app, `COTIZAR_URL` sustituye la liga que se arma con `ACP_CHAT_BOX_ID`.
 - El proxy de instabox corta las peticiones de más de 32 MB (se sube en partes) y las respuestas
   a los ~20 s (se responde un folio y se consulta después).

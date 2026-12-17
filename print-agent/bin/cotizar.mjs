@@ -3,7 +3,7 @@
 // Lamina con Bambu Studio CLI (perfiles P2S) y calcula gramos, horas, costo y precio con tarifas.json.
 // En Linux: BAMBU_STUDIO y BAMBU_PROFILES apuntan a la instalación local. Requiere unzip y python3.
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,7 @@ const AJUSTES = {
   support_type: 'tree(auto)',
   curr_bed_type: 'Textured PEI Plate',
 };
+const MAX_UNZIPPED = 1024 ** 3;
 const RUN_OPTS = { timeout: 30 * 60_000, maxBuffer: 64 * 1024 * 1024 };
 
 /** Altura en mm de la pieza más alta, según la salida de `BambuStudio --info`. */
@@ -61,8 +62,15 @@ export function parseSliceInfo(xml) {
   return { segundos, gramos, filamentos: [...used.values()] };
 }
 
+const RATE_KEYS = ['pla_por_kg', 'merma', 'maquina_por_hora', 'kwh', 'consumo_kw', 'mano_obra_por_pieza', 'ganancia', 'precio_minimo', 'redondeo', 'vigencia_dias'];
+
 /** Costo y precio en pesos. */
 export function calcular({ gramos, segundos }, t) {
+  // Una tarifa faltante o mal escrita daría un precio NaN.
+  for (const key of RATE_KEYS) {
+    if (!Number.isFinite(t[key]) || t[key] < 0) throw new Error(`tarifas.json: "${key}" falta o no es un número válido`);
+  }
+  if (!t.redondeo) throw new Error('tarifas.json: "redondeo" debe ser mayor que cero');
   const horas = segundos / 3600;
   const costos = {
     material: (gramos / 1000) * t.pla_por_kg * (1 + t.merma),
@@ -82,10 +90,17 @@ export function mensajeCliente({ precio, altoCm, colores, descripcion, vigenciaD
 }
 
 /** Deja todo el modelo en el primer filamento: quita el pintado y reasigna los extrusores. */
-async function unColor(entrada, work) {
+export async function unColor(entrada, work) {
   const dir = join(work, 'mono');
+  // El .3mf viene de un desconocido: ni bombas de descompresión ni enlaces que apunten fuera.
+  const { stdout } = await run('unzip', ['-Zt', entrada], RUN_OPTS);
+  if (!(Number(/(\d+) bytes uncompressed/.exec(stdout)?.[1]) <= MAX_UNZIPPED)) throw new Error('el .3mf es demasiado grande al descomprimir');
   await run('unzip', ['-q', entrada, '-d', dir], RUN_OPTS);
-  for (const rel of await readdir(dir, { recursive: true })) {
+  const entries = await readdir(dir, { recursive: true });
+  for (const rel of entries) {
+    if ((await lstat(join(dir, rel))).isSymbolicLink()) throw new Error('el .3mf trae enlaces simbólicos');
+  }
+  for (const rel of entries) {
     const archivo = join(dir, rel);
     if (rel.endsWith('.model')) {
       const xml = await readFile(archivo, 'latin1');
