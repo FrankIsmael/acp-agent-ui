@@ -1,0 +1,12 @@
+{
+  "pla_por_kg": 1000,
+  "merma": 0,
+  "maquina_por_hora": 100,
+  "kwh": 1,
+  "consumo_kw": 1,
+  "mano_obra_por_pieza": 100,
+  "ganancia": 0.5,
+  "precio_minimo": 500,
+  "redondeo": 10,
+  "vigencia_dias": 7
+}

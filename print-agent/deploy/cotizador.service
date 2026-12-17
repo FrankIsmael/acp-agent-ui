@@ -1,0 +1,23 @@
+# Box robbie-chat. Instalar con deploy/instalar-cotizador.sh
+[Unit]
+Description=Cotizador de impresion 3D
+After=network.target
+
+[Service]
+User=ifrank
+WorkingDirectory=/data/workspace/cotizador
+# Solo COTIZAR_TOKEN (0600); el resto de lite.env no entra aquí.
+EnvironmentFile=/data/workspace/cotizador/cotizador.env
+Environment=HOME=/data/workspace/cotizador/home
+Environment=BAMBU_STUDIO=/data/home/.local/bin/bambu-studio
+Environment=BAMBU_PROFILES=/data/home/bambu-studio/squashfs-root/resources/profiles/BBL
+ExecStart=/usr/local/bin/node bin/servidor-cotizar.mjs
+Restart=on-failure
+# El box es el de producción y los modelos vienen de internet: se le da menos prioridad y memoria acotada.
+Nice=10
+MemoryMax=4G
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

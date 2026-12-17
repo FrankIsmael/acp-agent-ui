@@ -58,6 +58,19 @@ export class PeyDb {
         timelapse_path TEXT
       );
       CREATE INDEX IF NOT EXISTS print_jobs_queue ON print_jobs (estado, claimed_at, created_at);
+      -- Cotizaciones a la medida: las pide el agente de WhatsApp y las aprueba el dueño (server/cotizaciones.mjs).
+      CREATE TABLE IF NOT EXISTS cotizaciones (
+        id TEXT PRIMARY KEY,
+        ghosty_ref TEXT NOT NULL,
+        descripcion TEXT NOT NULL,
+        alto_cm REAL,
+        un_color INTEGER NOT NULL DEFAULT 0,
+        estado TEXT NOT NULL DEFAULT 'solicitada' CHECK (estado IN ('solicitada', 'laminando', 'por_aprobar', 'enviada', 'descartada', 'error')),
+        resultado TEXT,
+        error TEXT,
+        precio INTEGER,
+        created_at INTEGER NOT NULL
+      );
     `);
     // Bases creadas antes de qr_string (#34): se agrega la columna una sola vez.
     const hasQrString = this.db.prepare("SELECT 1 FROM pragma_table_info('pey_orders') WHERE name = 'qr_string'").get();
@@ -258,6 +271,38 @@ export class PeyDb {
 
   markJobNotified(numRef, now = Date.now()) {
     this.db.prepare('UPDATE print_jobs SET notified_at = ? WHERE num_ref = ?').run(now, numRef);
+  }
+
+  // ── Cotizaciones a la medida ────────────────────────────────────────────────────
+
+  insertCotizacion({ ghostyRef, descripcion, altoCm, unColor, now = Date.now() }) {
+    const id = randomBytes(4).toString('hex');
+    this.db
+      .prepare('INSERT INTO cotizaciones (id, ghosty_ref, descripcion, alto_cm, un_color, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, ghostyRef, descripcion, altoCm ?? null, unColor ? 1 : 0, now);
+    return id;
+  }
+
+  cotizacionesTodas() {
+    return this.db.prepare('SELECT * FROM cotizaciones ORDER BY created_at DESC').all();
+  }
+
+  cotizacionesAbiertas() {
+    return this.db.prepare("SELECT * FROM cotizaciones WHERE estado NOT IN ('enviada', 'descartada') ORDER BY created_at DESC").all();
+  }
+
+  /** Cuántas sin responder tiene una conversación desde `desde`. */
+  cotizacionesRecientes(ghostyRef, desde) {
+    return this.db
+      .prepare("SELECT COUNT(*) AS n FROM cotizaciones WHERE ghosty_ref = ? AND created_at >= ? AND estado NOT IN ('enviada', 'descartada')")
+      .get(ghostyRef, desde).n;
+  }
+
+  actualizarCotizacion(id, cambios) {
+    const columnas = Object.keys(cambios).filter((c) => ['estado', 'alto_cm', 'un_color', 'resultado', 'error', 'precio'].includes(c));
+    this.db
+      .prepare(`UPDATE cotizaciones SET ${columnas.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`)
+      .run(...columnas.map((c) => cambios[c]), id);
   }
 
   close() {

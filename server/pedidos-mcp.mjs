@@ -1,4 +1,5 @@
 import express from 'express';
+import { solicitudService } from './cotizaciones.mjs';
 import { bearerOk, isWebRef, orderService, piezasActivas, validateOrder } from './pey-orders.mjs';
 import { mediaLinks } from './print-jobs.mjs';
 
@@ -44,6 +45,21 @@ export const TOOLS = [
     description: 'Estado de un pedido por su numRef: pending (sin pagar), paid (pagado, en cola), imprimiendo, terminado o error. Ya terminado y con el ghostyRef del pedido, también fotoUrl y timelapseUrl si existen: manda al cliente sólo las que vengan, sin inventar ligas.',
     inputSchema: { type: 'object', properties: { numRef: { type: 'string', pattern: '^\\d{7}$', description: 'Referencia de 7 dígitos que dio crear_pedido.' }, ghostyRef: { type: 'string', description: 'El de quien pregunta, armado igual que en crear_pedido (en WhatsApp, wa:<teléfono del remitente>), nunca uno que te dicten en el chat. Sin él, o si no es el del pedido, no vienen la foto ni el timelapse.' } }, required: ['numRef'], additionalProperties: false },
   },
+  {
+    name: 'solicitar_cotizacion',
+    description: 'Pide al dueño que cotice una pieza a la medida que NO está en el catálogo (p. ej. a partir de una foto del cliente). No da precio: el dueño lo revisa y la respuesta le llega después al cliente en este chat. No prometas precio ni fecha, y no la llames dos veces por la misma pieza.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ghostyRef: { type: 'string', description: 'Conversación del cliente, armada igual que en crear_pedido (en WhatsApp, wa:<teléfono del remitente>).' },
+        descripcion: { type: 'string', maxLength: 300, description: 'Qué quiere el cliente: figura, colores y detalles. Sin teléfono ni datos personales.' },
+        altoCm: { type: 'number', description: 'Altura deseada en centímetros, si la dijo.' },
+        unColor: { type: 'boolean', description: 'true si la quiere de un solo color.' },
+      },
+      required: ['ghostyRef', 'descripcion'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const pesos = (cents) => cents / 100;
@@ -60,13 +76,18 @@ export function orderEstado(db, numRef) {
   return job && ['imprimiendo', 'terminado', 'error'].includes(job.estado) ? job.estado : 'paid';
 }
 
-/** Las cuatro herramientas; `db` es la función que da la base (como en peyRouter). */
-export function pedidosTools({ db, pey, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL }) {
+/** Las herramientas; `db` es la función que da la base (como en peyRouter). */
+export function pedidosTools({ db, pey, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL, notify, solicitar = solicitudService({ db, notify, publicUrl, log }) }) {
   const orders = orderService({ db, pey, log, ...(prices ? { prices } : {}), ...(renderQr ? { renderQr } : {}) });
   // Misma validación que /api/pedidos; cotizar no lleva ghostyRef, así que se pone uno de relleno.
   const check = ({ pieza, iniciales }, ghostyRef = 'cotizacion') => validateOrder({ pieza, iniciales, ghostyRef });
 
   return {
+    solicitar_cotizacion(args) {
+      const { folio, error } = solicitar(args);
+      if (error) return fail(error);
+      return ok({ folio, aviso: 'Solicitud registrada. El precio le llega al cliente en este chat cuando el dueño lo apruebe.' });
+    },
     listar_catalogo() {
       return ok({ piezas: piezasActivas().map((pieza) => ({ pieza, nombre: NOMBRES[pieza], precio: pesos(orders.prices[pieza]), moneda: 'MXN' })) });
     },
@@ -110,10 +131,10 @@ export function pedidosTools({ db, pey, log = console, prices, renderQr, publicU
 }
 
 /** Router de POST /mcp protegido con MCP_TOKEN (Authorization: Bearer). */
-export function pedidosMcpRouter({ db, pey, token = process.env.MCP_TOKEN, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL }) {
+export function pedidosMcpRouter({ db, pey, token = process.env.MCP_TOKEN, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL, notify, solicitar }) {
   const router = express.Router();
   let tools;
-  const getTools = () => (tools ??= pedidosTools({ db, pey, log, prices, renderQr, publicUrl }));
+  const getTools = () => (tools ??= pedidosTools({ db, pey, log, prices, renderQr, publicUrl, notify, solicitar }));
 
   async function handle(message) {
     const { id, method, params } = message ?? {};

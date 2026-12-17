@@ -172,3 +172,22 @@ answers `ghosty-lite 1.51.0`.
 - Recreating the container keeps conversations because they live in `data/`. A container started without that mount keeps them inside itself, and `docker rm` deletes them.
 - `localhost:3100` on the box is not loopback to the front (Docker's port mapping is in between), so `/message` answers 401 without the token and `say` prints nothing. Pass `-H "authorization: Bearer $ACP_AGENT_TOKEN"`.
 - Not set up here (EasyBits had them): the `translate-skills.mjs` English descriptions.
+
+## Cotizador de impresión 3D (`robbie-chat`)
+
+Servicio del host, fuera del contenedor `gl`: `cotizador.service` corre
+`print-agent/bin/servidor-cotizar.mjs` en `127.0.0.1:3200`, publicado en
+`https://3200-<id-del-box>.instabox.tech`. Vive en `/data/workspace/cotizador/`
+y usa Bambu Studio de `/data/home/bambu-studio`. El cliente es `server/cotizador.mjs`: usa
+`ACP_CHAT_BOX_ID` y `ACP_CHAT_TOKEN`, no `INSTABOX_API_KEY`.
+
+- Instalar o actualizar: copiar `bin/{build-model,cotizar,servidor-cotizar}.mjs`, `tarifas.json` y
+  `deploy/` de `print-agent/` a `/data/workspace/cotizador/` y correr `deploy/instalar-cotizador.sh`.
+  El instalador copia el token de `lite.env` a `cotizador.env`; si el token cambia, correrlo de nuevo.
+- Registro: `journalctl -u cotizador`.
+- Variables del servicio: `COTIZAR_TOKEN` (obligatoria), `COTIZAR_PORT` (3200), `COTIZAR_TARIFAS`
+  (otra ruta de `tarifas.json`), `COTIZAR_PROCESS` y `COTIZAR_FILAMENT` (perfiles de Bambu Studio).
+  En la app, `COTIZAR_URL` sustituye la liga que se arma con `ACP_CHAT_BOX_ID`.
+- El proxy de instabox corta las peticiones de más de 32 MB (se sube en partes) y las respuestas
+  a los ~20 s (se responde un folio y se consulta después).
+- Despublicar: `instabox port unpublish robbie-chat 3200`.
