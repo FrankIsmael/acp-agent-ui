@@ -27,6 +27,9 @@ const AJUSTES = {
   enable_support: '1',
   support_type: 'tree(auto)',
   curr_bed_type: 'Textured PEI Plate',
+  // Arachne + thin walls: sin esto las letras de 0.5 mm del texto no se laminan (el morado se pierde).
+  wall_generator: 'arachne',
+  detect_thin_wall: '1',
 };
 const MAX_UNZIPPED = 1024 ** 3;
 const RUN_OPTS = { timeout: 30 * 60_000, maxBuffer: 64 * 1024 * 1024 };
@@ -62,7 +65,7 @@ export function parseSliceInfo(xml) {
   return { segundos, gramos, filamentos: [...used.values()] };
 }
 
-const RATE_KEYS = ['pla_por_kg', 'merma', 'maquina_por_hora', 'kwh', 'consumo_kw', 'mano_obra_por_pieza', 'ganancia', 'precio_minimo', 'redondeo', 'vigencia_dias'];
+const RATE_KEYS = ['pla_por_kg', 'merma', 'maquina_por_hora', 'kwh', 'consumo_kw', 'mano_obra_por_hora', 'minutos_mano_obra', 'empaque', 'ganancia', 'precio_minimo', 'redondeo', 'vigencia_dias'];
 
 /** Costo y precio en pesos. */
 export function calcular({ gramos, segundos }, t) {
@@ -76,7 +79,8 @@ export function calcular({ gramos, segundos }, t) {
     material: (gramos / 1000) * t.pla_por_kg * (1 + t.merma),
     luz: horas * t.consumo_kw * t.kwh,
     maquina: horas * t.maquina_por_hora,
-    mano_obra: t.mano_obra_por_pieza,
+    mano_obra: (t.minutos_mano_obra / 60) * t.mano_obra_por_hora,
+    empaque: t.empaque,
   };
   const costo = Object.values(costos).reduce((a, b) => a + b, 0);
   const sugerido = Math.ceil((costo * (1 + t.ganancia)) / t.redondeo) * t.redondeo;
