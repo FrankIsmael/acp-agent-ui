@@ -9,9 +9,9 @@ const RETRY_DELAYS_MS = [1_000, 4_000];
 // Estado del trabajo en el servidor → status del aviso.
 const STATUS = { pagado: 'paid', imprimiendo: 'imprimiendo', terminado: 'terminado', error: 'error' };
 
-/** Cuerpo del aviso: sólo la referencia, el estado, el folio y las ligas; sin teléfono ni iniciales. */
+/** Cuerpo del aviso: referencia, estado, folio, ligas y, en cotizaciones, precio y medidas (nunca costos); sin teléfono ni iniciales. */
 export function hookBody({ ghostyRef, aviso }) {
-  const { tipo, folio, fotoUrl, timelapseUrl, confirmUrl, enVivoUrl, simulado } = aviso ?? {};
+  const { tipo, folio, fotoUrl, timelapseUrl, confirmUrl, enVivoUrl, simulado, resumen, precio, altoCm, colores, vigenciaDias } = aviso ?? {};
   return {
     ghostyRef,
     status: STATUS[tipo] ?? tipo,
@@ -21,6 +21,9 @@ export function hookBody({ ghostyRef, aviso }) {
     ...(confirmUrl ? { confirmUrl } : {}),
     ...(enVivoUrl ? { enVivoUrl } : {}),
     ...(simulado ? { simulado: true } : {}),
+    // Cotizaciones: `resumen` va en el aviso al dueño; lo demás, en la respuesta al cliente.
+    ...(resumen ? { resumen } : {}),
+    ...(precio ? { precio, moneda: 'MXN', altoCm, colores, vigenciaDias } : {}),
   };
 }
 
@@ -38,7 +41,8 @@ export function inboundHookNotifier({ url, fetchImpl = fetch, log = console, ret
     if (!url) throw new Error('falta GHOSTY_INBOUND_HOOK_URL para avisar en WhatsApp');
     const body = hookBody({ ghostyRef, aviso });
     if (!body.numRef || !body.status) throw new Error('aviso sin folio o estado');
-    const key = `${body.numRef}-${body.status}`;
+    // El precio entra en la llave: reintentar una cotización con otro precio es otro aviso.
+    const key = [body.numRef, body.status, body.precio].filter(Boolean).join('-');
     const send = () =>
       fetchImpl(url, {
         method: 'POST',

@@ -76,7 +76,7 @@ test('sin token o con token equivocado: 401 y no se ejecuta nada; sin MCP_TOKEN 
   }
 });
 
-test('initialize y tools/list: exactamente las cuatro herramientas, con descripción y esquema', async () => {
+test('initialize y tools/list: exactamente las cinco herramientas, con descripción y esquema', async () => {
   const t = await setup();
   try {
     const init = await t.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ghosty', version: '1' } });
@@ -84,7 +84,7 @@ test('initialize y tools/list: exactamente las cuatro herramientas, con descripc
     assert.ok(init.result.capabilities.tools);
     assert.equal((await t.post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
     const { tools } = (await t.rpc('tools/list')).result;
-    assert.deepEqual(tools.map((tool) => tool.name), ['listar_catalogo', 'cotizar', 'crear_pedido', 'estado_pedido']);
+    assert.deepEqual(tools.map((tool) => tool.name), ['listar_catalogo', 'cotizar', 'crear_pedido', 'estado_pedido', 'solicitar_cotizacion']);
     for (const tool of tools) {
       assert.ok(tool.description.length > 40, tool.name);
       assert.equal(tool.inputSchema.type, 'object');

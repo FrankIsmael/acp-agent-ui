@@ -9,6 +9,7 @@ import { createRequestHandler } from '@react-router/express';
 import compression from 'compression';
 import express from 'express';
 import morgan from 'morgan';
+import { cotizacionesRouter } from './server/cotizaciones.mjs';
 import { peyDb } from './server/pey-db.mjs';
 import { bedRouter } from './server/print-bed.mjs';
 import { liveRouter } from './server/print-live.mjs';
@@ -101,15 +102,18 @@ app.use(
 );
 
 // Servidor MCP de pedidos (POST /mcp) para el agente de Ghosty en WhatsApp: listar_catalogo,
-// cotizar, crear_pedido y estado_pedido. Pide Bearer MCP_TOKEN; sin él responde 503. Ver docs/mcp-pedidos.md.
+// cotizar, crear_pedido, estado_pedido y solicitar_cotizacion. Pide Bearer MCP_TOKEN; sin él responde 503. Ver docs/mcp-pedidos.md.
 app.use(
   pedidosMcpRouter({
     db: peyDb,
     pey: process.env.PEY_API_KEY
       ? peyClient({ apiKey: process.env.PEY_API_KEY })
       : null,
+    notify,
   }),
 );
+// Cotizaciones a la medida (página /cotizaciones, con PRINT_OWNER_KEY); lamina el box (server/cotizador.mjs).
+app.use(cotizacionesRouter({ db: peyDb, notify }));
 
 // Cola de impresión (la P2S la atiende un agente local que consulta estas rutas; ver docs/impresion-p2s.md).
 // Con PRINT_SIMULATOR=on corre además un simulador interno con un token aleatorio en memoria.

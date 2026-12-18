@@ -38,3 +38,5 @@ result.json
 # .3mf construidos (salida de build-model.mjs, se regeneran)
 print-agent/models/*.3mf
 ghosty-*.md
+# Tarifas reales del taller (el repo es público; ver tarifas.ejemplo.json)
+print-agent/tarifas.json
