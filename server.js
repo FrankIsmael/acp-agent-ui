@@ -104,6 +104,7 @@ app.use(
 // cotizar, crear_pedido y estado_pedido. Pide Bearer MCP_TOKEN; sin él responde 503. Ver docs/mcp-pedidos.md.
 app.use(
   pedidosMcpRouter({
+    notify,
     db: peyDb,
     pey: process.env.PEY_API_KEY
       ? peyClient({ apiKey: process.env.PEY_API_KEY })

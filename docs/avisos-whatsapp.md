@@ -14,6 +14,8 @@ En el agente: **Avanzado → Avisos de entrada → Abrir → Nuevo aviso**. Un s
   - La foto va como **imagen suelta, no plantilla**, igual que el QR. Nunca con una plantilla que lleve imagen en el encabezado: Meta la rechaza si pesa más de 5 MB o no es JPG/PNG. El tope de la foto en el servidor es 5 MB (`server/print-jobs.mjs`).
   - Si la foto no se puede mandar, no digas que se mandó: anota «foto pendiente» en la tarjeta y pasa el caso a una persona. Sigue con el mensaje de «ya está listo», el timelapse y el recibo.
 - `error`: «Dile con empatía que no pudimos imprimir, que su pago está registrado y que una persona lo revisa».
+  - Nota: el agente puede reencolarlo con `reencolar_pedido` (sólo en `error` y tras confirmar con el cliente); el aviso no cambia.
+- `en_cola`: lo manda el servidor al reencolar (`reencolar_pedido`), con `status: en_cola`. Dile que su pieza volvió a la cola de impresión, que no tiene que pagar otra vez y que le avisamos cuando esté lista. Sin pago de nuevo.
 - `cama` (va a ti, el dueño, no al cliente): «La impresora terminó y espera. Manda la liga `confirmUrl` tal cual y pide retirar la pieza de la cama cuando haya enfriado. No digas que ya quedó confirmada».
 
 Copia la liga y ponla como secreto del servidor en `GHOSTY_INBOUND_HOOK_URL` (nunca en el repo ni en logs).

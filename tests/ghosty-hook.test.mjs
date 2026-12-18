@@ -29,6 +29,10 @@ test('pagado: POST a la liga con {ghostyRef, status:"paid", numRef} e Idempotenc
   assert.deepEqual(JSON.parse(g.calls[0].init.body), { ghostyRef: 'wa:5215550001111', status: 'paid', numRef: '4671765' });
 });
 
+test('en_cola: el status que llega a Ghosty es en_cola', () => {
+  assert.equal(hookBody({ ghostyRef: 'wa:5215550001111', aviso: { tipo: 'en_cola', folio: '5734013' } }).status, 'en_cola');
+});
+
 test('terminado: manda photoUrl y trackingUrl; nunca iniciales ni pieza', () => {
   const body = hookBody({
     ghostyRef: 'card_9',
