@@ -12,9 +12,11 @@ import { BambuLanPrinter, parseAmsTray } from '../src/bambu-lan.mjs';
 import { createApi } from '../src/api.mjs';
 
 const env = process.env;
-const file = process.argv[2];
+// --ams=3,1 --material=PLA: varios filamentos. La posición i es la ranura del AMS (desde 0) del filamento i+1 del 3MF.
+const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => a.slice(2).split('=')));
+const file = process.argv.slice(2).find((a) => !a.startsWith('--'));
 if (!file) {
-  console.error('uso: bin/imprimir.mjs <archivo.3mf>');
+  console.error('uso: bin/imprimir.mjs [--ams=3,1 --material=PLA] <archivo.3mf>');
   process.exit(1);
 }
 for (const k of ['BAMBU_IP', 'BAMBU_SERIAL', 'BAMBU_ACCESS_CODE']) {
@@ -49,19 +51,35 @@ const foto = async (name) => {
 
 // Material: el laminado es PETG. Busca en el AMS la ranura con PETG y la usa; ignora PRINT_AMS_TRAY.
 // Si no hay PETG, o hay más de uno, cancela sin enviar nada.
-const MATERIAL = 'PETG';
+const MATERIAL = flags.material ?? 'PETG';
 await p.connect();
 await new Promise((r) => setTimeout(r, 3000));
+if (flags.ams) {
+  // Varios filamentos: las ranuras las dices tú; sólo se comprueba que existan y sean del material.
+  const mapa = flags.ams.split(',').map(Number);
+  const trays = (p.print.ams?.ams ?? []).flatMap((u) => u.tray ?? []);
+  const mal = mapa.filter((n) => !Number.isInteger(n) || trays.find((t) => Number(t.id) === n)?.tray_type !== MATERIAL);
+  if (mal.length) {
+    console.log(`Cancelado: ranura(s) ${mal.join(', ')} no son ${MATERIAL} en el AMS. No se envió nada.`);
+    p.close();
+    process.exit(1);
+  }
+  p.amsMap = mapa;
+  amsTray = mapa[0];
+  mapa.forEach((n, i) => { const t = trays.find((x) => Number(x.id) === n); log(`filamento ${i + 1} -> ranura AMS ${n}: ${t.tray_type} ${t.tray_sub_brands ?? ''} #${t.tray_color} (ok)`); });
+}
 const ranuras = (p.print.ams?.ams ?? []).flatMap((u) => u.tray ?? []).filter((t) => t.tray_type === MATERIAL);
-if (ranuras.length !== 1) {
+if (!flags.ams && ranuras.length !== 1) {
   const quien = ranuras.length ? `hay ${ranuras.length} ranuras con ${MATERIAL}` : `no hay ${MATERIAL} en el AMS`;
   console.log(`Cancelado: ${quien}. No se envió nada.`);
   p.close();
   process.exit(1);
 }
-p.amsTray = Number(ranuras[0].id);
-amsTray = p.amsTray;
-log(`ranura AMS ${amsTray}: ${MATERIAL} ${ranuras[0].tray_sub_brands ?? ''} (ok)`);
+if (!flags.ams) {
+  p.amsTray = Number(ranuras[0].id);
+  amsTray = p.amsTray;
+  log(`ranura AMS ${amsTray}: ${MATERIAL} ${ranuras[0].tray_sub_brands ?? ''} (ok)`);
+}
 
 // En vivo: si hay servidor configurado, empuja los cuadros de la cámara a /en-vivo como lo hace el agente.
 // Arranca antes de confirmar, para que veas en /en-vivo si llega video antes de imprimir.
@@ -100,7 +118,7 @@ if (respuesta.trim() !== 'imprime') {
   process.exit(0);
 }
 
-log(`imprimiendo ${file} (demo ${demo ? 'sí' : 'no'}, ranura AMS ${amsTray ?? 'sin mapear'})`);
+log(`imprimiendo ${file} (demo ${demo ? 'sí' : 'no'}, ranura AMS ${p.amsMap ? p.amsMap.join(',') : (amsTray ?? 'sin mapear')})`);
 await p.start({ job: { numRef: 'prueba-directa' }, model: { file: resolve(file) } });
 log('aceptado:', p.print.gcode_state);
 let last = '';

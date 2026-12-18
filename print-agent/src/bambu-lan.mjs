@@ -95,8 +95,9 @@ export class BambuLanPrinter {
         flow_cali: false,
         vibration_cali: !demo,
         layer_inspect: false,
-        use_ams: this.amsTray !== undefined, // sin ranura: carrete externo, como antes
-        ...(this.amsTray !== undefined && { ams_mapping: [this.amsTray] }), // ranura del AMS, contando desde 0
+        use_ams: this.amsTray !== undefined || this.amsMap !== undefined, // sin ranura: carrete externo, como antes
+        // ranura del AMS, contando desde 0. amsMap (varios filamentos) manda: posición i = filamento i+1 del 3MF
+        ...((this.amsMap ?? (this.amsTray !== undefined && [this.amsTray])) && { ams_mapping: this.amsMap ?? [this.amsTray] }),
         project_id: '0',
         profile_id: '0',
         task_id: '0',
