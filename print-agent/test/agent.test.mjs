@@ -151,6 +151,13 @@ test('Bambu LAN: sin ranura no usa el AMS; con ranura 0 sí la manda', async () 
   const mapped = ams.published.find((p) => p[0] === 'device/SERIAL1/request')[1].print;
   assert.equal(mapped.use_ams, true);
   assert.deepEqual(mapped.ams_mapping, [0]);
+
+  const multi = fakeBambu();
+  multi.printer.amsMap = [3, 1];
+  await multi.printer.start({ job: { numRef: '1' }, model: { file: '/tmp/a.3mf' } });
+  const two = multi.published.find((p) => p[0] === 'device/SERIAL1/request')[1].print;
+  assert.equal(two.use_ams, true);
+  assert.deepEqual(two.ams_mapping, [3, 1]);
 });
 
 test('PRINT_AMS_TRAY: vacío es carrete externo; un entero vale; lo demás no', () => {
