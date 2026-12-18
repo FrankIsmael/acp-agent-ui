@@ -152,9 +152,6 @@ paid, so resending it can make the customer pay twice.
   must not pay it again. When in doubt, check with `estado_pedido` before answering.
 - A new order (another piece, or the same one again) is created with `crear_pedido` and gets
   its own new QR and reference; send that one, never the QR of a paid order.
-- If `estado_pedido` says `error`, you may offer to retry with `reencolar_pedido` (numRef plus the
-  ghostyRef that created the order), but only after the customer confirms. It never charges
-  anything and only works on `error`; for `imprimiendo` or `terminado` it fails, so don't offer it.
 
 ## Command-line tools you already have
 
