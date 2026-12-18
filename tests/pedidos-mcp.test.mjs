@@ -13,7 +13,7 @@ const quiet = { log() {}, warn() {}, error() {} };
 // Servidor real con el router MCP y el de Pey (para el webhook), Pey y Ghosty falsos.
 async function setup({ pey: withPey = true, token = MCP_TOKEN, publicUrl = '' } = {}) {
   const db = new PeyDb(':memory:');
-  const calls = { createQr: [], notify: [] };
+  const calls = { createQr: [], notify: [], mcpNotify: [] };
   const pey = {
     async createQr(body) {
       calls.createQr.push(body);
@@ -25,7 +25,7 @@ async function setup({ pey: withPey = true, token = MCP_TOKEN, publicUrl = '' } 
     },
   };
   const app = express()
-    .use(pedidosMcpRouter({ db: () => db, pey: withPey ? pey : null, token, log: quiet, publicUrl }))
+    .use(pedidosMcpRouter({ db: () => db, pey: withPey ? pey : null, token, log: quiet, publicUrl, notify: async (m) => calls.mcpNotify.push(m) }))
     .use(peyRouter({ db: () => db, pey, notify: async (m) => calls.notify.push(m), pedidosToken: 'x', webhookSecret: SECRET, log: quiet }));
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -76,7 +76,7 @@ test('sin token o con token equivocado: 401 y no se ejecuta nada; sin MCP_TOKEN 
   }
 });
 
-test('initialize y tools/list: exactamente las cuatro herramientas, con descripción y esquema', async () => {
+test('initialize y tools/list: exactamente las cinco herramientas, con descripción y esquema', async () => {
   const t = await setup();
   try {
     const init = await t.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ghosty', version: '1' } });
@@ -84,7 +84,7 @@ test('initialize y tools/list: exactamente las cuatro herramientas, con descripc
     assert.ok(init.result.capabilities.tools);
     assert.equal((await t.post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
     const { tools } = (await t.rpc('tools/list')).result;
-    assert.deepEqual(tools.map((tool) => tool.name), ['listar_catalogo', 'cotizar', 'crear_pedido', 'estado_pedido']);
+    assert.deepEqual(tools.map((tool) => tool.name), ['listar_catalogo', 'cotizar', 'crear_pedido', 'estado_pedido', 'reencolar_pedido']);
     for (const tool of tools) {
       assert.ok(tool.description.length > 40, tool.name);
       assert.equal(tool.inputSchema.type, 'object');
@@ -313,6 +313,87 @@ test('estado_pedido: ya terminado da las ligas sólo con el ghostyRef del pedido
     assert.deepEqual(await estado(), { estado: 'terminado', fotoUrl: `${liga}/foto`, timelapseUrl: `${liga}/timelapse` });
     assert.deepEqual(await estado('wa:2'), { estado: 'terminado' });
     assert.deepEqual((await t.call('estado_pedido', { numRef })).structuredContent, { estado: 'terminado' });
+  } finally {
+    await t.close();
+  }
+});
+
+test('reencolar_pedido: sólo error con el ghostyRef del pedido → en_cola y motivo limpio; ajeno o ausente → isError sin cambios', async () => {
+  const t = await setup();
+  try {
+    const { numRef, orderId } = (await t.call('crear_pedido', { pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).structuredContent;
+    assert.equal((await t.webhook({ type: 'codi.qr.payment_received', amount: 20, codiQrId: 'qr1', numRef, transactionId: 'TXN1' })).status, 200);
+    t.db.claimNextJob('p2s');
+    assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'error', motivo: 'atasco' }).ok, true);
+
+    for (const args of [{ numRef, ghostyRef: 'wa:2' }, { numRef }]) {
+      const r = await t.call('reencolar_pedido', args);
+      assert.equal(r.isError, true);
+      assert.match(r.content[0].text, /No autorizado/);
+      assert.equal(t.db.job(orderId).estado, 'error');
+    }
+
+    const ok = await t.call('reencolar_pedido', { numRef, ghostyRef: 'wa:1' });
+    assert.notEqual(ok.isError, true);
+    assert.equal(ok.structuredContent.estado, 'en_cola');
+    const job = t.db.job(orderId);
+    assert.equal(job.estado, 'en_cola');
+    assert.equal(job.motivo, null);
+    assert.equal(job.claimed_by, null);
+    assert.equal(job.finished_at, null);
+    assert.deepEqual((await t.call('estado_pedido', { numRef })).structuredContent, { estado: 'paid' });
+  } finally {
+    await t.close();
+  }
+});
+
+test('reencolar_pedido: éxito avisa en_cola una vez al ghostyRef del pedido; ajeno no avisa', async () => {
+  const t = await setup();
+  try {
+    const { numRef, orderId } = (await t.call('crear_pedido', { pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).structuredContent;
+    assert.equal((await t.webhook({ type: 'codi.qr.payment_received', amount: 20, codiQrId: 'qr1', numRef, transactionId: 'TXN1' })).status, 200);
+    t.db.claimNextJob('p2s');
+    assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'error', motivo: 'atasco' }).ok, true);
+
+    const ajeno = await t.call('reencolar_pedido', { numRef, ghostyRef: 'wa:2' });
+    assert.equal(ajeno.isError, true);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(t.calls.mcpNotify.length, 0);
+
+    const ok = await t.call('reencolar_pedido', { numRef, ghostyRef: 'wa:1' });
+    assert.notEqual(ok.isError, true);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(t.calls.mcpNotify.length, 1);
+    const [m] = t.calls.mcpNotify;
+    assert.equal(m.ghostyRef, 'wa:1');
+    assert.equal(m.aviso.tipo, 'en_cola');
+    assert.equal(m.aviso.folio, numRef);
+    assert.equal(t.db.job(orderId).estado, 'en_cola');
+  } finally {
+    await t.close();
+  }
+});
+
+test('reencolar_pedido: imprimiendo o terminado → isError; numRef inexistente → isError', async () => {
+  const t = await setup();
+  try {
+    const { numRef, orderId } = (await t.call('crear_pedido', { pieza: 'llavero', iniciales: 'AB', ghostyRef: 'wa:1' })).structuredContent;
+    assert.equal((await t.webhook({ type: 'codi.qr.payment_received', amount: 20, codiQrId: 'qr1', numRef, transactionId: 'TXN1' })).status, 200);
+    t.db.claimNextJob('p2s');
+    assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'imprimiendo' }).ok, true);
+    const imp = await t.call('reencolar_pedido', { numRef, ghostyRef: 'wa:1' });
+    assert.equal(imp.isError, true);
+    assert.match(imp.content[0].text, /imprimiendo/);
+    assert.equal(t.db.job(orderId).estado, 'imprimiendo');
+
+    assert.equal(t.db.reportJob({ numRef, agent: 'p2s', estado: 'terminado' }).ok, true);
+    const ter = await t.call('reencolar_pedido', { numRef, ghostyRef: 'wa:1' });
+    assert.equal(ter.isError, true);
+    assert.match(ter.content[0].text, /terminado/);
+    assert.equal(t.db.job(orderId).estado, 'terminado');
+
+    const nada = await t.call('reencolar_pedido', { numRef: '0000000', ghostyRef: 'wa:1' });
+    assert.equal(nada.isError, true);
   } finally {
     await t.close();
   }

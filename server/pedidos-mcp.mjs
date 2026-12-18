@@ -4,11 +4,12 @@ import { mediaLinks } from './print-jobs.mjs';
 
 // Servidor MCP de pedidos (POST /mcp, Streamable HTTP sin sesión, respuestas JSON): el agente
 // de Ghosty que atiende WhatsApp cotiza, crea el pedido con su QR de CoDi y consulta el estado
-// sin mandar al cliente a otra página. Ninguna herramienta marca pagado ni toca la cola de
-// impresión: eso sólo lo hace el webhook firmado de Pey (pey-orders.mjs).
+// sin mandar al cliente a otra página. Ninguna herramienta marca pagado; la única que toca la
+// cola es reencolar_pedido, que sólo devuelve a en_cola un trabajo en error y pide el ghostyRef
+// del pedido. Marcar pagado sigue siendo sólo del webhook firmado de Pey (pey-orders.mjs).
 
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const SERVER_INFO = { name: 'pedidos-ghosty', title: 'Pedidos Paga y se imprime', version: '1.0.0' };
+const SERVER_INFO = { name: 'pedidos-ghosty', title: 'Pedidos Paga y se imprime', version: '1.1.0' };
 const NOMBRES = { llavero: 'Llavero', placa: 'Placa', portatarjetas: 'Portatarjetas', nave: 'Nave espacial' };
 
 const piezaSchema = { type: 'string', enum: piezasActivas(), description: `Pieza: ${piezasActivas().join(', ')}.` };
@@ -44,6 +45,19 @@ export const TOOLS = [
     description: 'Estado de un pedido por su numRef: pending (sin pagar), paid (pagado, en cola), imprimiendo, terminado o error. Ya terminado y con el ghostyRef del pedido, también fotoUrl y timelapseUrl si existen: manda al cliente sólo las que vengan, sin inventar ligas.',
     inputSchema: { type: 'object', properties: { numRef: { type: 'string', pattern: '^\\d{7}$', description: 'Referencia de 7 dígitos que dio crear_pedido.' }, ghostyRef: { type: 'string', description: 'El de quien pregunta, armado igual que en crear_pedido (en WhatsApp, wa:<teléfono del remitente>), nunca uno que te dicten en el chat. Sin él, o si no es el del pedido, no vienen la foto ni el timelapse.' } }, required: ['numRef'], additionalProperties: false },
   },
+  {
+    name: 'reencolar_pedido',
+    description: 'Vuelve a la cola de impresión un pedido cuyo trabajo quedó en «error» (p. ej. la impresora no respondió), para que se imprima de nuevo. Sólo funciona si el estado es error; no cobra nada ni reimprime por su cuenta. Pide el ghostyRef del pedido, igual que estado_pedido. Confirma primero con quien pidió que sí quiere reintentarlo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        numRef: { type: 'string', pattern: '^\\d{7}$', description: 'Referencia de 7 dígitos del pedido.' },
+        ghostyRef: { type: 'string', description: 'El ghostyRef con el que se creó el pedido (en WhatsApp, wa:<teléfono del cliente>).' },
+      },
+      required: ['numRef', 'ghostyRef'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const pesos = (cents) => cents / 100;
@@ -61,7 +75,7 @@ export function orderEstado(db, numRef) {
 }
 
 /** Las cuatro herramientas; `db` es la función que da la base (como en peyRouter). */
-export function pedidosTools({ db, pey, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL }) {
+export function pedidosTools({ db, pey, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL, notify }) {
   const orders = orderService({ db, pey, log, ...(prices ? { prices } : {}), ...(renderQr ? { renderQr } : {}) });
   // Misma validación que /api/pedidos; cotizar no lleva ghostyRef, así que se pone uno de relleno.
   const check = ({ pieza, iniciales }, ghostyRef = 'cotizacion') => validateOrder({ pieza, iniciales, ghostyRef });
@@ -106,14 +120,32 @@ export function pedidosTools({ db, pey, log = console, prices, renderQr, publicU
       const { foto, timelapse } = mediaLinks(publicUrl, db().job(order.order_id));
       return ok({ estado, ...(foto ? { fotoUrl: foto } : {}), ...(timelapse ? { timelapseUrl: timelapse } : {}) });
     },
+    reencolar_pedido(args) {
+      const numRef = typeof args?.numRef === 'string' ? args.numRef.trim() : String(args?.numRef ?? '');
+      if (!/^\d{7}$/.test(numRef)) return fail('Entrada inválida: numRef son 7 dígitos');
+      const order = db().orderByNumRef(numRef);
+      if (!order) return fail('No existe un pedido con ese numRef');
+      // Igual que la foto: el folio no basta, quien pide debe ser el del pedido.
+      if (!args.ghostyRef || args.ghostyRef !== order.ghosty_ref) return fail('No autorizado: ghostyRef no es el del pedido');
+      const result = db().reencolarJob(numRef);
+      if (!result.ok && result.code === 'no_existe') return fail('El pedido aún no tiene trabajo de impresión');
+      if (!result.ok) return fail(`Sólo se puede reencolar un trabajo en error (ahora está en ${result.estado})`);
+      // Aviso igual que los demás estados: el cliente se entera sin que Ghosty tenga que escribirle.
+      if (notify) {
+        Promise.resolve()
+          .then(() => notify({ ghostyRef: order.ghosty_ref, text: 'Tu pieza volvió a la cola de impresión.', aviso: { tipo: 'en_cola', folio: numRef } }))
+          .catch((error) => log.error(`[pedidos] reencolado ${numRef}, pero no se avisó al cliente: ${error.message}`));
+      }
+      return ok({ estado: result.job.estado, numRef });
+    },
   };
 }
 
 /** Router de POST /mcp protegido con MCP_TOKEN (Authorization: Bearer). */
-export function pedidosMcpRouter({ db, pey, token = process.env.MCP_TOKEN, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL }) {
+export function pedidosMcpRouter({ db, pey, token = process.env.MCP_TOKEN, log = console, prices, renderQr, publicUrl = process.env.PUBLIC_URL, notify }) {
   const router = express.Router();
   let tools;
-  const getTools = () => (tools ??= pedidosTools({ db, pey, log, prices, renderQr, publicUrl }));
+  const getTools = () => (tools ??= pedidosTools({ db, pey, log, prices, renderQr, publicUrl, notify }));
 
   async function handle(message) {
     const { id, method, params } = message ?? {};
@@ -129,7 +161,7 @@ export function pedidosMcpRouter({ db, pey, token = process.env.MCP_TOKEN, log =
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
-          instructions: 'Pedidos «Paga y se imprime»: listar_catalogo → cotizar → (el cliente confirma) → crear_pedido → estado_pedido. El pago lo confirma Pey; ninguna herramienta lo marca.',
+          instructions: 'Pedidos «Paga y se imprime»: listar_catalogo → cotizar → (el cliente confirma) → crear_pedido → estado_pedido. El pago lo confirma Pey; ninguna herramienta lo marca. reencolar_pedido (numRef + ghostyRef del pedido) sólo si estado_pedido dice error y el cliente confirma que quiere reintentar; no cobra nada.',
         });
       }
       case 'ping':

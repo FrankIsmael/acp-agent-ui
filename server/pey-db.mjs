@@ -228,6 +228,33 @@ export class PeyDb {
   }
 
   /**
+   * Vuelve a la cola un trabajo en 'error' (decisión de quien atiende el pedido). Sólo actúa si
+   * sigue en 'error'; limpia el motivo y los tiempos de cierre. { ok, job } o { ok: false, code }.
+   */
+  reencolarJob(numRef) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const job = this.db.prepare('SELECT * FROM print_jobs WHERE num_ref = ?').get(numRef);
+      let result;
+      if (!job) result = { ok: false, code: 'no_existe' };
+      else if (job.estado !== 'error') result = { ok: false, code: 'no_error', estado: job.estado };
+      else {
+        this.db
+          .prepare(
+            "UPDATE print_jobs SET estado = 'en_cola', motivo = NULL, claimed_by = NULL, claimed_at = NULL, heartbeat_at = NULL, started_at = NULL, finished_at = NULL WHERE num_ref = ? AND estado = 'error'",
+          )
+          .run(numRef);
+        result = { ok: true, job: this.db.prepare('SELECT * FROM print_jobs WHERE num_ref = ?').get(numRef) };
+      }
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  /**
    * Trabajos abandonados: tomado sin imprimir vuelve a la cola; ya imprimiendo pasa a 'error'
    * (no se reimprime solo). Devuelve los que pasaron a error para avisar al cliente.
    */
